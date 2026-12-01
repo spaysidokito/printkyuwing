@@ -152,7 +152,7 @@ export async function analyzePrintFile(
       await yieldToBrowser();
     }
   } finally {
-    await pdf.destroy();
+    await loadingTask.destroy();
   }
   return pages;
 }
