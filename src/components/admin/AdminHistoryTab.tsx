@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { Download, Search, Trash2, Edit, MoreVertical } from "lucide-react";
+import { Download, Search, Trash2, Edit, MoreVertical, FileSpreadsheet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,10 +22,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { MasterReceiptPreview } from "@/components/admin/MasterReceiptPreview";
 import {
   formatCurrency,
   formatStudentIdentity,
   ORDER_STATUS_LABELS,
+  PAPER_SIZE_LABELS,
+  PRINT_TYPE_LABELS,
   type AdminOrder,
 } from "@/lib/print-types";
 
@@ -111,49 +115,103 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
   }, [filtered]);
 
   const handleExportCsv = () => {
+    // Export in Master Receipt format
     const headers = [
-      "Queue #",
-      "Submitted At",
-      "Student Name",
-      "Student ID",
-      "Section",
-      "Contact",
-      "Status",
-      "Paid",
-      "Paid At",
-      "Copies",
-      "Pages Per Copy",
-      "Total Amount",
-      "Notes",
+      "ITEM NO.",
+      "NAME",
+      "SIZE",
+      "TYPE",
+      "QUANTITY (pages)",
+      "RATE PER PAGE",
+      "TOTAL",
+      "AMOUNT DUE",
     ];
 
-    const rows = filtered.map((order) => {
-      const pagesPerCopy = order.files.reduce((sum, f) => sum + f.pageCount, 0);
-      return [
-        order.queueNumber,
-        new Date(order.submittedAt).toISOString(),
-        order.studentName,
-        order.studentId,
-        order.section,
-        order.contact,
-        order.status,
-        order.isPaid ? "Yes" : "No",
-        order.paidAt ? new Date(order.paidAt).toISOString() : "",
-        order.copies,
-        pagesPerCopy,
-        order.totalAmount.toFixed(2),
-        order.notes,
-      ]
-        .map(escapeCsvCell)
-        .join(",");
+    const rows: string[] = [];
+    let itemNo = 1;
+    let currentCustomerTotal = 0;
+
+    filtered.forEach((order) => {
+      const customerName = formatStudentIdentity(order);
+      let isFirstRowForCustomer = true;
+
+      // Group pages by size and type
+      const pageGroups = new Map<
+        string,
+        { size: string; type: string; count: number; rate: number }
+      >();
+
+      order.files.forEach((file) => {
+        file.pages.forEach((page) => {
+          const key = `${page.paperSize}-${page.printType}`;
+          const existing = pageGroups.get(key);
+          if (existing) {
+            existing.count += order.copies;
+          } else {
+            pageGroups.set(key, {
+              size: PAPER_SIZE_LABELS[page.paperSize]?.split(" / ")[0] || "Unknown",
+              type: PRINT_TYPE_LABELS[page.printType]?.replace("Colored", "Color") || "Unknown",
+              count: order.copies,
+              rate: page.unitPriceSnapshot,
+            });
+          }
+        });
+      });
+
+      // Create rows for each page group
+      pageGroups.forEach(({ size, type, count, rate }) => {
+        const lineTotal = count * rate;
+        currentCustomerTotal += lineTotal;
+
+        const row = [
+          itemNo++,
+          isFirstRowForCustomer ? customerName : "", // Blank for same customer
+          size,
+          type,
+          count,
+          rate.toFixed(2),
+          lineTotal.toFixed(2),
+          "", // Will be set on last row
+        ];
+
+        rows.push(row.map(escapeCsvCell).join(","));
+        isFirstRowForCustomer = false;
+      });
+
+      // Set amount due on the last row of this customer
+      const lastRowIndex = rows.length - 1;
+      if (lastRowIndex >= 0) {
+        const lastRowValue = rows[lastRowIndex];
+        if (lastRowValue) {
+          const lastRow = lastRowValue.split(",");
+          lastRow[7] = escapeCsvCell(currentCustomerTotal.toFixed(2));
+          rows[lastRowIndex] = lastRow.join(",");
+        }
+        currentCustomerTotal = 0;
+      }
     });
+
+    // Calculate grand total
+    const grandTotal = filtered.reduce((sum, order) => sum + order.totalAmount, 0);
+
+    // Add grand total row
+    rows.push([
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "GRAND TOTAL",
+      escapeCsvCell(grandTotal.toFixed(2)),
+    ].join(","));
 
     const csv = `\uFEFF${[headers.join(","), ...rows].join("\r\n")}`;
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `printqueue-${dateFrom || "all"}-to-${dateTo || "all"}.csv`;
+    link.download = `master-receipt-${dateFrom || "all"}-to-${dateTo || "all"}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -167,8 +225,30 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
+      <Tabs defaultValue="history" className="w-full">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <TabsList>
+              <TabsTrigger value="history">Order History</TabsTrigger>
+              <TabsTrigger value="receipt">
+                <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                Master Receipt
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportCsv}
+            disabled={filtered.length === 0}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            Export CSV ({filtered.length})
+          </Button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="history-from" className="text-xs">
               From
@@ -211,17 +291,7 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleExportCsv}
-          disabled={filtered.length === 0}
-        >
-          <Download className="mr-2 h-4 w-4" />
-          Export CSV ({filtered.length})
-        </Button>
-      </div>
-
+        <TabsContent value="history" className="mt-4 space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-border shadow-2xs">
           <CardHeader className="pb-1">
@@ -348,7 +418,18 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
             </tbody>
           </table>
         </CardContent>
-      </Card>
+        </Card>
+        </TabsContent>
+
+        <TabsContent value="receipt" className="mt-4">
+          <MasterReceiptPreview
+            orders={filtered}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onExportCSV={handleExportCsv}
+          />
+        </TabsContent>
+      </Tabs>
 
       <AlertDialog open={!!orderToDelete} onOpenChange={() => setOrderToDelete(null)}>
         <AlertDialogContent>
