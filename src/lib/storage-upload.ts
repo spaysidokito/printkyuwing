@@ -1,10 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
-import { STORAGE_BUCKET, type SupportedMimeType, type UploadTicket } from "@/lib/print-types";
+import { STORAGE_BUCKET, type UploadMimeType, type UploadTicket } from "@/lib/print-types";
 
 export async function uploadFileWithTicket(
   ticket: UploadTicket,
   file: File,
-  mimeType: SupportedMimeType,
+  mimeType: UploadMimeType,
 ): Promise<void> {
   const { error } = await supabase.storage
     .from(STORAGE_BUCKET)

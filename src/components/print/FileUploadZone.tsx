@@ -4,14 +4,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   formatFileSize,
-  normalizeSupportedMimeType,
-  type SupportedMimeType,
+  normalizeIntakeFileMimeType,
+  type IntakeFileMimeType,
 } from "@/lib/print-types";
 
 interface FileUploadZoneProps {
   maxFileSizeBytes: number;
   disabled?: boolean;
-  onFilesAccepted: (files: Array<{ file: File; mimeType: SupportedMimeType }>) => void;
+  onFilesAccepted: (files: Array<{ file: File; mimeType: IntakeFileMimeType }>) => void;
 }
 
 interface RejectedFileInfo {
@@ -22,7 +22,7 @@ interface RejectedFileInfo {
 
 function getUnsupportedFormatTip(fileName: string): string {
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  if (["doc", "docx", "odt", "rtf"].includes(ext)) {
+  if (["odt", "rtf"].includes(ext)) {
     return "Export or Save As PDF from Word or Google Docs before uploading.";
   }
   if (["ppt", "pptx", "key"].includes(ext)) {
@@ -31,10 +31,10 @@ function getUnsupportedFormatTip(fileName: string): string {
   if (["xls", "xlsx", "csv"].includes(ext)) {
     return "Print or export your spreadsheet to PDF first to lock page breaks.";
   }
-  if (["heic", "heif", "webp", "bmp", "tiff"].includes(ext)) {
-    return "Convert or screenshot this image as a JPG or PNG file.";
+  if (["jpg", "jpeg", "png", "heic", "heif", "webp", "bmp", "tiff"].includes(ext)) {
+    return "Convert the image to PDF before uploading.";
   }
-  return "Only PDF, JPG, and PNG files are supported.";
+  return "Only PDF, DOC, and DOCX files are supported.";
 }
 
 export function FileUploadZone({
@@ -49,11 +49,11 @@ export function FileUploadZone({
   const handleFileList = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
 
-    const accepted: Array<{ file: File; mimeType: SupportedMimeType }> = [];
+    const accepted: Array<{ file: File; mimeType: IntakeFileMimeType }> = [];
     const errors: RejectedFileInfo[] = [];
 
     for (const file of Array.from(fileList)) {
-      const mimeType = normalizeSupportedMimeType(file);
+      const mimeType = normalizeIntakeFileMimeType(file);
       if (!mimeType) {
         errors.push({
           name: file.name,
@@ -72,7 +72,7 @@ export function FileUploadZone({
         errors.push({
           name: file.name,
           reason: `Too large (${formatFileSize(file.size)} > ${formatFileSize(maxFileSizeBytes)} limit)`,
-          tip: "Try compressing the PDF or splitting it into smaller batches.",
+          tip: "Try compressing the file or splitting it into smaller batches.",
         });
         continue;
       }
@@ -126,7 +126,7 @@ export function FileUploadZone({
           ref={inputRef}
           type="file"
           multiple
-          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           disabled={disabled}
           className="hidden"
           onChange={(e) => {
@@ -137,10 +137,13 @@ export function FileUploadZone({
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-foreground">
           <FileUp className="h-5 w-5" />
         </div>
-        <p className="text-base font-semibold text-foreground">Drop PDF or image files here</p>
+        <p className="text-base font-semibold text-foreground">Drop PDF or Word files here</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Supports <span className="font-medium text-foreground">PDF, JPG, PNG</span> up to{" "}
+          Supports <span className="font-medium text-foreground">PDF, DOC, DOCX</span> up to{" "}
           {formatFileSize(maxFileSizeBytes)} each
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Word files are converted to PDF before page and color analysis.
         </p>
         <Button
           type="button"

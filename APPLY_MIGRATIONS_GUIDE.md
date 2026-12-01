@@ -5,21 +5,25 @@ Your app is failing to load because the database tables don't exist yet. Here's 
 ## Option 1: Via Supabase Dashboard (Recommended - 5 minutes)
 
 ### Step 1: Open Supabase Dashboard
+
 1. Go to https://supabase.com/dashboard
 2. Log in to your account
 3. Select project: **xavtejsvtratxqfhcnej**
 
 ### Step 2: Open SQL Editor
+
 1. In the left sidebar, click **SQL Editor**
 2. Click **New query** button
 
 ### Step 3: Run First Migration
+
 1. Copy the contents of `drizzle/migrations/0000_printqueue_core_tables.sql`
 2. Paste into the SQL editor
 3. Click **Run** (or press Ctrl+Enter)
 4. Wait for "Success" message
 
 ### Step 4: Run Second Migration
+
 1. Click **New query** again
 2. Copy the contents of `drizzle/migrations/0001_printqueue_upload_access.sql`
 3. Paste into the SQL editor
@@ -27,6 +31,7 @@ Your app is failing to load because the database tables don't exist yet. Here's 
 5. Wait for "Success" message
 
 ### Step 5: Verify
+
 1. In the left sidebar, click **Table Editor**
 2. You should see these tables:
    - print_orders
@@ -37,6 +42,7 @@ Your app is failing to load because the database tables don't exist yet. Here's 
    - print_rate_limits
 
 ### Step 6: Refresh Your App
+
 1. Go back to http://localhost:8080/
 2. Refresh the page
 3. The app should now load successfully! 🎉
@@ -192,19 +198,24 @@ CREATE POLICY "Service role can delete print files" ON storage.objects
 ## Troubleshooting
 
 ### "Relation already exists" error
+
 This means tables are already created. Skip to Step 6 and refresh your app.
 
 ### "Permission denied" error
+
 Make sure you're logged into the correct Supabase account and selected the right project.
 
 ### App still doesn't load after migrations
+
 1. Check browser console for errors (F12)
 2. Check dev server terminal for errors
 3. Verify all 6 tables exist in Table Editor
 4. Try stopping (Ctrl+C) and restarting dev server: `npm run dev`
 
 ### Need help?
+
 The migration files are located at:
+
 - `drizzle/migrations/0000_printqueue_core_tables.sql`
 - `drizzle/migrations/0001_printqueue_upload_access.sql`
 
@@ -218,7 +229,7 @@ Once successful, you can:
 
 1. **Test Student Flow**
    - Go to http://localhost:8080/
-   - Upload a PDF or image file
+   - Upload a PDF, or a DOC/DOCX file after configuring the Word conversion service
    - See the page analysis and pricing
    - Submit an order
 

@@ -3,23 +3,27 @@
 ## ✅ Completed Setup
 
 ### 1. Project Structure
+
 - TanStack Start application with React 19
 - Full TypeScript configuration
 - Tailwind CSS v4 + shadcn/ui components
 - Vitest testing framework configured
 
 ### 2. Code Quality
+
 - ✅ TypeScript type checking passes (no errors)
 - ✅ All tests passing (8 tests in 2 test files)
 - ✅ Production build successful
 - ✅ ESLint and Prettier configured
 
 ### 3. Development Environment
+
 - ✅ Dependencies installed
 - ✅ Dev server running on http://localhost:8080/
 - ✅ Local environment variables configured in `.env.local`
 
 ### 4. Database Schema
+
 - ✅ Database migrations created in `drizzle/migrations/`
 - ✅ Six tables defined:
   - `print_orders` - Main order tracking with queue management
@@ -32,8 +36,9 @@
 - ✅ Row-level security policies configured
 
 ### 5. Application Features (All Implemented)
+
 - ✅ Student intake page (/)
-  - Drag-and-drop file upload (PDF, JPG, PNG)
+  - Drag-and-drop file upload (PDF, DOC, DOCX; Word conversion service required)
   - In-browser page analysis (paper size + color detection)
   - Real-time price calculation
   - Student identification (name or ID required)
@@ -59,6 +64,7 @@
 ### 6. Environment Configuration
 
 #### Local Development (.env.local)
+
 ```
 SUPABASE_PROJECT_ID=your-project-id
 SUPABASE_URL=https://your-project.supabase.co
@@ -70,6 +76,7 @@ LOVABLE_CRON_SECRET=your-32-char-random-string
 ```
 
 #### Lovable Cloud (.env)
+
 ```
 SUPABASE_PROJECT_ID=your-lovable-project-id
 SUPABASE_URL=https://your-lovable-project.lovable.cloud
@@ -79,15 +86,18 @@ SUPABASE_PUBLISHABLE_KEY=your-lovable-publishable-key
 ## ⚠️ Remaining Setup Tasks
 
 ### 1. Database Migration (CRITICAL)
+
 The database schema needs to be applied to your Supabase instance:
 
 **Option A: Via Lovable Dashboard**
+
 1. Go to https://lovable.app
 2. Open your PrintQueue project
 3. Navigate to the Database tab
 4. Apply pending migrations from `drizzle/migrations/`
 
 **Option B: Via Supabase Dashboard**
+
 1. Go to https://supabase.com/dashboard
 2. Select project `xavtejsvtratxqfhcnej`
 3. Go to SQL Editor
@@ -96,6 +106,7 @@ The database schema needs to be applied to your Supabase instance:
    - `drizzle/migrations/0001_printqueue_upload_access.sql`
 
 ### 2. Cloud Secrets Configuration (REQUIRED)
+
 Set these secrets in Lovable Cloud dashboard:
 
 ```
@@ -105,12 +116,14 @@ LOVABLE_CRON_SECRET=<32+-character-random-string>
 ```
 
 **To generate secure random strings:**
+
 ```powershell
 # PowerShell
 -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 32 | % {[char]$_})
 ```
 
 ### 3. Storage Bucket Configuration
+
 Ensure Supabase storage bucket exists:
 
 1. Go to Supabase Dashboard → Storage
@@ -119,6 +132,7 @@ Ensure Supabase storage bucket exists:
 4. Configure RLS policies for service role access
 
 ### 4. Scheduled Cleanup (Optional)
+
 To enable automatic file cleanup:
 
 1. In Lovable Cloud dashboard
@@ -127,6 +141,7 @@ To enable automatic file cleanup:
 4. The job will use `LOVABLE_CRON_SECRET` for authentication
 
 ### 5. Production Deployment
+
 Once database and secrets are configured:
 
 ```bash

@@ -6,6 +6,7 @@ import {
   printTypeSchema,
   submitOrderSchema,
   uploadTicketRequestSchema,
+  documentConversionTicketSchema,
 } from "@/lib/print-types";
 
 export const getPublicIntakeConfigFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -18,6 +19,13 @@ export const createUploadTicketsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { createUploadTickets } = await import("@/lib/print.server");
     return createUploadTickets(data.files);
+  });
+
+export const createWordConversionTicketFn = createServerFn({ method: "POST" })
+  .validator(documentConversionTicketSchema)
+  .handler(async ({ data }) => {
+    const { createWordConversionTicket } = await import("@/lib/print.server");
+    return createWordConversionTicket(data);
   });
 
 export const submitPrintOrderFn = createServerFn({ method: "POST" })
@@ -148,3 +156,8 @@ export const deleteAdminOrderFn = createServerFn({ method: "POST" })
     await deleteAdminOrder(data.orderId);
     return { ok: true };
   });
+
+export const resetAdminPrintDataFn = createServerFn({ method: "POST" }).handler(async () => {
+  const { resetAdminPrintData } = await import("@/lib/print.server");
+  return resetAdminPrintData();
+});

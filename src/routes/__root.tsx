@@ -86,14 +86,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "Upload PDF or image files, preview automatic page & color pricing, and track your print queue live.",
+          "Upload PDF or Word documents, preview automatic page & color pricing, and track your print queue live.",
       },
       { name: "author", content: "PrintQueue" },
       { property: "og:title", content: "PrintQueue — School Print Shop Queue" },
       {
         property: "og:description",
         content:
-          "Upload PDF or image files, preview automatic page & color pricing, and track your print queue live.",
+          "Upload PDF or Word documents, preview automatic page & color pricing, and track your print queue live.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
-import {
-  calculateColorPercent,
-  classifyPrintType,
-  detectImagePaperSize,
-  detectPdfPaperSize,
-} from "@/lib/print-analysis";
+import { calculateColorPercent, classifyPrintType, detectPdfPaperSize } from "@/lib/print-analysis";
 import { buildPrintQuote } from "@/lib/print-pricing";
 import {
   INCOMING_STORAGE_PATH_REGEX,
-  normalizeSupportedMimeType,
+  normalizeIntakeFileMimeType,
   submitOrderSchema,
+  supportedMimeSchema,
+  uploadTicketRequestSchema,
   type AnalyzedPage,
   type PrintRate,
 } from "@/lib/print-types";
@@ -33,13 +30,6 @@ describe("PrintQueue paper size & color detection", () => {
     expect(detectPdfPaperSize(595, 842).paperSize).toBe("a4");
     expect(detectPdfPaperSize(612, 936).paperSize).toBe("long");
     expect(detectPdfPaperSize(400, 400)).toEqual({ paperSize: "unknown", confidence: 0 });
-  });
-
-  it("detects image paper ratios within aspect tolerance", () => {
-    expect(detectImagePaperSize(1700, 2200).paperSize).toBe("short");
-    expect(detectImagePaperSize(1240, 1754).paperSize).toBe("a4");
-    expect(detectImagePaperSize(1700, 2600).paperSize).toBe("long");
-    expect(detectImagePaperSize(1000, 1000).paperSize).toBe("unknown");
   });
 
   it("classifies B&W, Colored (S), and Colored (L) around the 0.2% noise floor and threshold", () => {
@@ -133,13 +123,31 @@ describe("PrintQueue pricing and validation", () => {
     ).toBe(true);
   });
 
-  it("normalizes supported file types by MIME or extension and rejects unsupported formats", () => {
-    expect(normalizeSupportedMimeType({ name: "doc.pdf", type: "application/pdf" })).toBe(
+  it("accepts PDFs and Word documents, but rejects image and unsupported formats", () => {
+    expect(normalizeIntakeFileMimeType({ name: "doc.pdf", type: "application/pdf" })).toBe(
       "application/pdf",
     );
-    expect(normalizeSupportedMimeType({ name: "photo.jpg", type: "image/jpg" })).toBe("image/jpeg");
-    expect(normalizeSupportedMimeType({ name: "scan.PNG", type: "" })).toBe("image/png");
-    expect(normalizeSupportedMimeType({ name: "slides.pptx", type: "" })).toBeNull();
-    expect(normalizeSupportedMimeType({ name: "photo.heic", type: "image/heic" })).toBeNull();
+    expect(normalizeIntakeFileMimeType({ name: "report.doc", type: "application/msword" })).toBe(
+      "application/msword",
+    );
+    expect(normalizeIntakeFileMimeType({ name: "report.docx", type: "" })).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(normalizeIntakeFileMimeType({ name: "photo.jpg", type: "image/jpeg" })).toBeNull();
+    expect(normalizeIntakeFileMimeType({ name: "scan.PNG", type: "" })).toBeNull();
+    expect(normalizeIntakeFileMimeType({ name: "slides.pptx", type: "" })).toBeNull();
+    expect(normalizeIntakeFileMimeType({ name: "photo.heic", type: "image/heic" })).toBeNull();
+    expect(
+      INCOMING_STORAGE_PATH_REGEX.test("incoming/123e4567-e89b-42d3-a456-426614174000.png"),
+    ).toBe(false);
+    expect(
+      INCOMING_STORAGE_PATH_REGEX.test("incoming/123e4567-e89b-42d3-a456-426614174000.jpg"),
+    ).toBe(false);
+    expect(supportedMimeSchema.safeParse("image/jpeg").success).toBe(false);
+    expect(
+      uploadTicketRequestSchema.safeParse({
+        files: [{ name: "photo.png", mimeType: "image/png", sizeBytes: 1024 }],
+      }).success,
+    ).toBe(false);
   });
 });

@@ -98,7 +98,7 @@ export function PriceSummaryCard({
           <p className="py-2 text-center text-sm text-muted-foreground">
             {isAnalyzing
               ? "Waiting for file analysis to finish…"
-              : "Add a PDF or image to see your page-by-page estimate."}
+              : "Add a PDF or Word document to see your page-by-page estimate."}
           </p>
         ) : (
           <>

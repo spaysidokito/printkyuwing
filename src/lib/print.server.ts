@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { getRequest } from "@tanstack/react-start/server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireAdmin } from "@/lib/admin-session.server";
@@ -9,6 +9,7 @@ import {
   PAPER_SIZES,
   PRINT_TYPES,
   STORAGE_BUCKET,
+  type WordDocumentMimeType,
   submitOrderSchema,
   type AdminOrder,
   type AdminOrderFile,
@@ -26,9 +27,10 @@ import {
   type RetentionCleanupResult,
   type SubmitOrderPayload,
   type SubmitOrderResult,
-  type SupportedMimeType,
+  type StoredMimeType,
   type UploadTicket,
   type UploadTicketRequestFile,
+  type UploadMimeType,
 } from "@/lib/print-types";
 
 const ACTIVE_STATUSES: readonly OrderStatus[] = ["waiting", "printing", "ready"];
@@ -146,14 +148,10 @@ async function loadSettingsAndRates(): Promise<{
   return { settings, rates };
 }
 
-function extensionForMime(mimeType: SupportedMimeType): "pdf" | "jpg" | "png" {
+function extensionForMime(mimeType: UploadMimeType): "pdf" {
   switch (mimeType) {
     case "application/pdf":
       return "pdf";
-    case "image/jpeg":
-      return "jpg";
-    case "image/png":
-      return "png";
   }
 }
 
@@ -240,6 +238,64 @@ export async function createUploadTickets(
   }
 
   return tickets;
+}
+
+export async function createWordConversionTicket(input: {
+  mimeType: WordDocumentMimeType;
+  sizeBytes: number;
+}): Promise<{ url: string; token: string; maxFileSizeBytes: number }> {
+  await enforceRateLimit("word-conversion-ticket", 20, 5 * 60 * 1000);
+  const converterUrl = process.env["DOC_CONVERTER_URL"]?.trim().replace(/\/+$/, "");
+  const secret = process.env["DOC_CONVERTER_SHARED_SECRET"];
+  if (!converterUrl || !secret) {
+    throw new Error(
+      "Word document conversion is not configured yet. Upload a PDF or contact the print shop administrator.",
+    );
+  }
+  if (secret.length < 32) {
+    throw new Error("Word document conversion has an invalid server configuration.");
+  }
+
+  let baseUrl: URL;
+  try {
+    baseUrl = new URL(converterUrl);
+  } catch {
+    throw new Error("Word document conversion has an invalid service URL.");
+  }
+  if (baseUrl.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(baseUrl.hostname)) {
+    throw new Error("The Word document conversion service must use HTTPS.");
+  }
+  if (
+    baseUrl.username ||
+    baseUrl.password ||
+    baseUrl.search ||
+    baseUrl.hash ||
+    baseUrl.pathname !== "/"
+  ) {
+    throw new Error("The Word document conversion URL must be a service origin without a path.");
+  }
+
+  const { settings } = await loadSettingsAndRates();
+  if (input.sizeBytes <= 0 || input.sizeBytes > settings.maxFileSizeBytes) {
+    const limitMb = Math.round(settings.maxFileSizeBytes / (1024 * 1024));
+    throw new Error(`Word documents must be smaller than ${limitMb} MB.`);
+  }
+
+  const payload = Buffer.from(
+    JSON.stringify({
+      exp: Math.floor(Date.now() / 1000) + 600,
+      mimeType: input.mimeType,
+      maxBytes: settings.maxFileSizeBytes,
+      nonce: randomUUID(),
+    }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+
+  return {
+    url: `${baseUrl.origin}/convert`,
+    token: `${payload}.${signature}`,
+    maxFileSizeBytes: settings.maxFileSizeBytes,
+  };
 }
 
 function findUnitRate(rates: PrintRate[], printType: PrintType, paperSize: PaperSize): number {
@@ -550,7 +606,7 @@ export async function getAdminDashboardData(): Promise<{
         orderId: file.order_id,
         originalName: file.original_name,
         storagePath: file.storage_path,
-        mimeType: file.mime_type as SupportedMimeType,
+        mimeType: file.mime_type as StoredMimeType,
         fileSizeBytes: Number(file.file_size_bytes),
         pageCount: file.page_count,
         needsReview: file.needs_review,
@@ -846,37 +902,122 @@ export async function runAdminRetentionCleanup(): Promise<RetentionCleanupResult
 
 export async function deleteAdminOrder(orderId: string): Promise<void> {
   await assertAdmin();
-  
+
   // Get order files for cleanup
   const { data: orderFiles, error: filesError } = await supabaseAdmin
     .from("print_order_files")
     .select("storage_path")
     .eq("order_id", orderId);
-  
+
   if (filesError) {
     throw new Error(`Failed to fetch order files: ${filesError.message}`);
   }
-  
+
   // Delete files from storage
   if (orderFiles && orderFiles.length > 0) {
     const filePaths = orderFiles.map((f) => f.storage_path);
     const { error: storageError } = await supabaseAdmin.storage
       .from(STORAGE_BUCKET)
       .remove(filePaths);
-    
+
     if (storageError) {
       console.error("Failed to delete storage files:", storageError);
       // Continue with order deletion even if storage cleanup fails
     }
   }
-  
+
   // Delete the order (cascades to files and pages)
   const { error: deleteError } = await supabaseAdmin
     .from("print_orders")
     .delete()
     .eq("id", orderId);
-  
+
   if (deleteError) {
     throw new Error(`Failed to delete order: ${deleteError.message}`);
   }
+}
+
+export async function resetAdminPrintData(): Promise<{
+  deletedOrders: number;
+  deletedFiles: number;
+}> {
+  await assertAdmin();
+
+  const { data: settings, error: settingsError } = await supabaseAdmin
+    .from("print_settings")
+    .select("queue_open")
+    .eq("id", 1)
+    .single();
+
+  if (settingsError || !settings) {
+    throw new Error(settingsError?.message || "Could not verify the print queue state.");
+  }
+  if (settings.queue_open) {
+    throw new Error("Pause the public queue in Prices & Settings before resetting order data.");
+  }
+
+  const pageSize = 500;
+  const filePaths: string[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabaseAdmin
+      .from("print_order_files")
+      .select("storage_path")
+      .order("storage_path", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Could not load stored order files: ${error.message}`);
+    }
+
+    filePaths.push(...(data ?? []).map((file) => file.storage_path));
+    if (!data || data.length < pageSize) break;
+  }
+
+  const orderIds: string[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabaseAdmin
+      .from("print_orders")
+      .select("id")
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(`Could not load order records: ${error.message}`);
+    }
+
+    orderIds.push(...(data ?? []).map((order) => order.id));
+    if (!data || data.length < pageSize) break;
+  }
+
+  const storageBatchSize = 100;
+  for (let offset = 0; offset < filePaths.length; offset += storageBatchSize) {
+    const paths = filePaths.slice(offset, offset + storageBatchSize);
+    const { error } = await supabaseAdmin.storage.from(STORAGE_BUCKET).remove(paths);
+    if (error) {
+      throw new Error(
+        `Could not remove uploaded files: ${error.message}. Order records were left in place; retry the reset after resolving the storage error.`,
+      );
+    }
+  }
+
+  let deletedOrders = 0;
+  for (let offset = 0; offset < orderIds.length; offset += pageSize) {
+    const batch = orderIds.slice(offset, offset + pageSize);
+    const { data, error } = await supabaseAdmin
+      .from("print_orders")
+      .delete()
+      .in("id", batch)
+      .select("id");
+    if (error) {
+      throw new Error(
+        `Could not delete all order records (${deletedOrders} of ${orderIds.length} deleted): ${error.message}. Retry the reset to remove any remaining records.`,
+      );
+    }
+    if (!data) {
+      throw new Error(
+        `Could not verify deletion of order records (${deletedOrders} of ${orderIds.length} deleted). Retry the reset to remove any remaining records.`,
+      );
+    }
+    deletedOrders += data.length;
+  }
+
+  return { deletedOrders, deletedFiles: filePaths.length };
 }

@@ -2,14 +2,13 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
   BW_NOISE_THRESHOLD_PERCENT,
   classifyPrintType,
-  normalizeSupportedMimeType,
+  normalizeIntakeFileMimeType,
   type AnalyzedPage,
   type PaperSize,
 } from "@/lib/print-types";
 
 export { BW_NOISE_THRESHOLD_PERCENT, classifyPrintType };
 export const PDF_SIZE_TOLERANCE_POINTS = 5;
-export const IMAGE_ASPECT_TOLERANCE = 0.06;
 
 const PAPER_DIMENSIONS: ReadonlyArray<{
   size: Exclude<PaperSize, "unknown">;
@@ -20,12 +19,6 @@ const PAPER_DIMENSIONS: ReadonlyArray<{
   { size: "a4", width: 595, height: 842 },
   { size: "long", width: 612, height: 936 },
 ];
-
-const IMAGE_PAPER_RATIOS: ReadonlyArray<{ size: Exclude<PaperSize, "unknown">; ratio: number }> =
-  PAPER_DIMENSIONS.map((paper) => ({
-    size: paper.size,
-    ratio: Math.min(paper.width, paper.height) / Math.max(paper.width, paper.height),
-  }));
 
 export interface SizeDetection {
   paperSize: PaperSize;
@@ -46,22 +39,6 @@ export function detectPdfPaperSize(width: number, height: number): SizeDetection
   return { paperSize: "unknown", confidence: 0 };
 }
 
-export function detectImagePaperSize(width: number, height: number): SizeDetection {
-  const ratio = Math.min(width, height) / Math.max(width, height);
-  let closest: { size: Exclude<PaperSize, "unknown">; distance: number } | undefined;
-  for (const paper of IMAGE_PAPER_RATIOS) {
-    const distance = Math.abs(ratio - paper.ratio);
-    if (!closest || distance < closest.distance) closest = { size: paper.size, distance };
-  }
-  if (!closest || closest.distance > IMAGE_ASPECT_TOLERANCE) {
-    return { paperSize: "unknown", confidence: 0 };
-  }
-  return {
-    paperSize: closest.size,
-    confidence: Math.max(0, 1 - closest.distance / IMAGE_ASPECT_TOLERANCE),
-  };
-}
-
 export function calculateColorPercent(pixels: Uint8ClampedArray): number {
   let visiblePixels = 0;
   let coloredPixels = 0;
@@ -80,48 +57,15 @@ function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function analyzeImage(
-  file: File,
-  thresholdPercent: number,
-  pageNumber: number,
-): Promise<AnalyzedPage> {
-  const bitmap = await createImageBitmap(file);
-  const size = detectImagePaperSize(bitmap.width, bitmap.height);
-  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("This browser could not analyze the image.");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const colorPercent = calculateColorPercent(
-    context.getImageData(0, 0, canvas.width, canvas.height).data,
-  );
-  bitmap.close();
-  canvas.width = 0;
-  canvas.height = 0;
-  return {
-    pageNumber,
-    paperSize: size.paperSize,
-    printType: classifyPrintType(colorPercent, thresholdPercent),
-    colorPercent,
-    confidence: size.confidence,
-  };
-}
-
 export async function analyzePrintFile(
   file: File,
   thresholdPercent: number,
   onProgress: (completed: number, total: number) => void,
 ): Promise<AnalyzedPage[]> {
-  const mimeType = normalizeSupportedMimeType(file);
-  if (mimeType === "image/jpeg" || mimeType === "image/png") {
-    onProgress(0, 1);
-    const page = await analyzeImage(file, thresholdPercent, 1);
-    onProgress(1, 1);
-    return [page];
+  const mimeType = normalizeIntakeFileMimeType(file);
+  if (mimeType !== "application/pdf") {
+    throw new Error("Convert Word documents to PDF before analyzing them.");
   }
-  if (mimeType !== "application/pdf") throw new Error("Choose a PDF, JPG, or PNG file.");
 
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;

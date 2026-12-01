@@ -25,10 +25,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAdminSessionStatusFn, signOutAdminFn } from "@/lib/admin-session.functions";
-import { 
-  getAdminDashboardDataFn, 
-  deleteAdminOrderFn, 
-  updateAdminOrderStatusFn 
+import {
+  getAdminDashboardDataFn,
+  deleteAdminOrderFn,
+  resetAdminPrintDataFn,
+  updateAdminOrderStatusFn,
 } from "@/lib/print.functions";
 import type { AdminOrder, AdminSessionStatus } from "@/lib/print-types";
 
@@ -87,6 +88,12 @@ function AdminWorkspacePage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete order.");
     }
+  };
+
+  const handleResetPrintData = async () => {
+    const result = await resetAdminPrintDataFn();
+    await refetchDashboard();
+    return result;
   };
 
   const handleTogglePayment = async (orderId: string, isPaid: boolean) => {
@@ -202,7 +209,7 @@ function AdminWorkspacePage() {
                 </TabsTrigger>
                 <TabsTrigger value="history" className="gap-1.5">
                   <History className="h-3.5 w-3.5" />
-                  History &amp; CSV
+                  History
                 </TabsTrigger>
                 <TabsTrigger value="settings" className="gap-1.5">
                   <Settings className="h-3.5 w-3.5" />
@@ -226,9 +233,11 @@ function AdminWorkspacePage() {
               <TabsContent value="history">
                 <AdminHistoryTab
                   orders={dashboard.orders}
+                  queueOpen={dashboard.settings.queueOpen}
                   onEditOrder={setEditingOrder}
                   onDeleteOrder={handleDeleteOrder}
                   onTogglePayment={handleTogglePayment}
+                  onResetData={handleResetPrintData}
                 />
               </TabsContent>
 

@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
-  Image as ImageIcon,
   Loader2,
   RotateCw,
   Trash2,
@@ -20,16 +19,17 @@ import {
   PRINT_TYPE_LABELS,
   type AnalyzedPage,
   type PrintRate,
-  type SupportedMimeType,
+  type UploadMimeType,
 } from "@/lib/print-types";
 
 export interface QueuedClientFile {
   localId: string;
   file: File;
-  mimeType: SupportedMimeType;
+  mimeType: UploadMimeType;
   status: "analyzing" | "ready" | "error";
   progressCompleted: number;
   progressTotal: number;
+  processingMessage?: string | undefined;
   pages: AnalyzedPage[];
   needsReview: boolean;
   errorMessage?: string;
@@ -70,7 +70,9 @@ export function AnalyzedFileList({
         <h2 className="text-sm font-semibold tracking-tight text-foreground">
           Attached Files ({items.length})
         </h2>
-        <span className="text-xs text-muted-foreground">Analyzed privately in your browser</span>
+        <span className="text-xs text-muted-foreground">
+          PDFs analyzed in browser · Word files converted to PDF
+        </span>
       </div>
 
       <div className="space-y-2.5">
@@ -90,11 +92,7 @@ export function AnalyzedFileList({
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
                   <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
-                    {item.mimeType === "application/pdf" ? (
-                      <FileText className="h-4 w-4" />
-                    ) : (
-                      <ImageIcon className="h-4 w-4" />
-                    )}
+                    <FileText className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-foreground">{item.file.name}</p>
@@ -152,9 +150,10 @@ export function AnalyzedFileList({
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      {item.progressTotal > 0
-                        ? `Analyzing page ${item.progressCompleted} of ${item.progressTotal}…`
-                        : "Reading document…"}
+                      {item.processingMessage ||
+                        (item.progressTotal > 0
+                          ? `Analyzing page ${item.progressCompleted} of ${item.progressTotal}…`
+                          : "Reading document…")}
                     </span>
                     <span className="tabular-nums">{progressPct}%</span>
                   </div>

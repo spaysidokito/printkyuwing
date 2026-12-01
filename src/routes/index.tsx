@@ -16,12 +16,17 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { analyzePrintFile } from "@/lib/print-analysis";
 import {
+  createWordConversionTicketFn,
   createUploadTicketsFn,
   getPublicIntakeConfigFn,
   submitPrintOrderFn,
 } from "@/lib/print.functions";
 import { uploadFileWithTicket } from "@/lib/storage-upload";
-import type { PublicIntakeConfig, SupportedMimeType } from "@/lib/print-types";
+import {
+  normalizeIntakeFileMimeType,
+  type IntakeFileMimeType,
+  type PublicIntakeConfig,
+} from "@/lib/print-types";
 
 const RECENT_ORDER_STORAGE_KEY = "printqueue_recent_order";
 
@@ -29,6 +34,46 @@ interface RecentOrderBanner {
   statusToken: string;
   queueNumber: number;
   submittedAt: string;
+}
+
+async function prepareFileForAnalysis(file: File, maxFileSizeBytes: number): Promise<File> {
+  const mimeType = normalizeIntakeFileMimeType(file);
+  if (!mimeType) throw new Error("Choose a PDF, DOC, or DOCX file.");
+  if (mimeType === "application/pdf") return file;
+
+  const ticket = await createWordConversionTicketFn({
+    data: { mimeType, sizeBytes: file.size },
+  });
+  const formData = new FormData();
+  formData.append("file", file, file.name);
+  const response = await fetch(ticket.url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${ticket.token}` },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const responseText = await response.text();
+    let message = `Could not convert this Word file (HTTP ${response.status}).`;
+    try {
+      const body = JSON.parse(responseText) as { detail?: unknown };
+      if (typeof body.detail === "string" && body.detail.trim()) message = body.detail;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    throw new Error(message);
+  }
+
+  const pdfBlob = await response.blob();
+  if (pdfBlob.size > Math.min(maxFileSizeBytes, ticket.maxFileSizeBytes)) {
+    throw new Error("The converted PDF exceeds the print shop's file size limit.");
+  }
+  if ((await pdfBlob.slice(0, 5).text()) !== "%PDF-") {
+    throw new Error("The conversion service returned an invalid PDF.");
+  }
+
+  const pdfName = file.name.replace(/\.docx?$/i, ".pdf");
+  return new File([pdfBlob], pdfName, { type: "application/pdf", lastModified: file.lastModified });
 }
 
 export const Route = createFileRoute("/")({
@@ -39,7 +84,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Upload PDF or image files, get an instant page-by-page estimate, and join the campus print queue.",
+          "Upload PDF or Word documents, get an instant page-by-page estimate, and join the campus print queue.",
       },
     ],
   }),
@@ -83,9 +128,25 @@ function StudentIntakePage() {
     }
   }, []);
 
-  const runAnalysisForItem = async (localId: string, file: File, thresholdPercent: number) => {
+  const runAnalysisForItem = async (
+    localId: string,
+    file: File,
+    thresholdPercent: number,
+    maxFileSizeBytes: number,
+  ) => {
     try {
-      const pages = await analyzePrintFile(file, thresholdPercent, (completed, total) => {
+      const printableFile = await prepareFileForAnalysis(file, maxFileSizeBytes);
+      if (printableFile !== file) {
+        setFiles((prev) =>
+          prev.map((item) =>
+            item.localId === localId
+              ? { ...item, processingMessage: "Analyzing converted PDF…" }
+              : item,
+          ),
+        );
+      }
+
+      const pages = await analyzePrintFile(printableFile, thresholdPercent, (completed, total) => {
         setFiles((prev) =>
           prev.map((item) =>
             item.localId === localId
@@ -103,9 +164,12 @@ function StudentIntakePage() {
           item.localId === localId
             ? {
                 ...item,
+                file: printableFile,
+                mimeType: "application/pdf",
                 status: "ready",
                 progressCompleted: pages.length,
                 progressTotal: pages.length,
+                processingMessage: undefined,
                 pages,
                 needsReview,
               }
@@ -125,21 +189,27 @@ function StudentIntakePage() {
     }
   };
 
-  const handleFilesAccepted = (accepted: Array<{ file: File; mimeType: SupportedMimeType }>) => {
+  const handleFilesAccepted = (accepted: Array<{ file: File; mimeType: IntakeFileMimeType }>) => {
     const newItems: QueuedClientFile[] = accepted.map(({ file, mimeType }) => ({
       localId: crypto.randomUUID(),
       file,
-      mimeType,
+      mimeType: "application/pdf",
       status: "analyzing",
       progressCompleted: 0,
-      progressTotal: mimeType === "application/pdf" ? 0 : 1,
+      progressTotal: 0,
+      processingMessage: mimeType === "application/pdf" ? undefined : "Converting Word document…",
       pages: [],
       needsReview: false,
     }));
 
     setFiles((prev) => [...prev, ...newItems]);
     for (const item of newItems) {
-      void runAnalysisForItem(item.localId, item.file, config.settings.colorThresholdPercent);
+      void runAnalysisForItem(
+        item.localId,
+        item.file,
+        config.settings.colorThresholdPercent,
+        config.settings.maxFileSizeBytes,
+      );
     }
   };
 
@@ -153,11 +223,25 @@ function StudentIntakePage() {
     setFiles((prev) =>
       prev.map((item) =>
         item.localId === localId
-          ? { ...item, status: "analyzing", progressCompleted: 0, progressTotal: 0 }
+          ? {
+              ...item,
+              status: "analyzing",
+              progressCompleted: 0,
+              progressTotal: 0,
+              processingMessage:
+                normalizeIntakeFileMimeType(item.file) === "application/pdf"
+                  ? undefined
+                  : "Converting Word document…",
+            }
           : item,
       ),
     );
-    void runAnalysisForItem(localId, target.file, config.settings.colorThresholdPercent);
+    void runAnalysisForItem(
+      localId,
+      target.file,
+      config.settings.colorThresholdPercent,
+      config.settings.maxFileSizeBytes,
+    );
   };
 
   const isAnalyzing = files.some((f) => f.status === "analyzing");

@@ -4,12 +4,16 @@ export type PaperSize = "short" | "a4" | "long" | "unknown";
 export type PricedPaperSize = Exclude<PaperSize, "unknown">;
 export type PrintType = "bw" | "color_s" | "color_l";
 export type OrderStatus = "waiting" | "printing" | "ready" | "done" | "cancelled";
-export type SupportedMimeType = "application/pdf" | "image/jpeg" | "image/png";
+export type StoredMimeType = "application/pdf" | "image/jpeg" | "image/png";
+export type UploadMimeType = "application/pdf";
+export type WordDocumentMimeType =
+  "application/msword" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export type IntakeFileMimeType = UploadMimeType | WordDocumentMimeType;
 
 export const STORAGE_BUCKET = "printqueue-files";
 export const BW_NOISE_THRESHOLD_PERCENT = 0.2;
 export const INCOMING_STORAGE_PATH_REGEX =
-  /^incoming\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(pdf|jpg|png)$/;
+  /^incoming\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.pdf$/;
 
 export const PAPER_SIZES: readonly PricedPaperSize[] = ["short", "a4", "long"];
 export const PRINT_TYPES: readonly PrintType[] = ["bw", "color_s", "color_l"];
@@ -69,7 +73,7 @@ export interface PublicIntakeConfig {
 
 export interface UploadTicketRequestFile {
   name: string;
-  mimeType: SupportedMimeType;
+  mimeType: UploadMimeType;
   sizeBytes: number;
 }
 
@@ -82,7 +86,7 @@ export interface UploadTicket {
 export interface SubmitOrderFilePayload {
   storagePath: string;
   originalName: string;
-  mimeType: SupportedMimeType;
+  mimeType: UploadMimeType;
   fileSizeBytes: number;
   pages: AnalyzedPage[];
 }
@@ -147,7 +151,7 @@ export interface AdminOrderFile {
   orderId: string;
   originalName: string;
   storagePath: string;
-  mimeType: SupportedMimeType;
+  mimeType: StoredMimeType;
   fileSizeBytes: number;
   pageCount: number;
   needsReview: boolean;
@@ -209,7 +213,15 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export const supportedMimeSchema = z.enum(["application/pdf", "image/jpeg", "image/png"]);
+export const supportedMimeSchema = z.literal("application/pdf");
+export const wordDocumentMimeSchema = z.enum([
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
+export const documentConversionTicketSchema = z.object({
+  mimeType: wordDocumentMimeSchema,
+  sizeBytes: z.number().int().positive(),
+});
 export const paperSizeSchema = z.enum(["short", "a4", "long", "unknown"]);
 export const pricedPaperSizeSchema = z.enum(["short", "a4", "long"]);
 export const printTypeSchema = z.enum(["bw", "color_s", "color_l"]);
@@ -277,19 +289,23 @@ export function classifyPrintType(
   return colorPercent < thresholdPercent ? "color_s" : "color_l";
 }
 
-export function normalizeSupportedMimeType(file: {
+export function normalizeIntakeFileMimeType(file: {
   name: string;
   type: string;
-}): SupportedMimeType | null {
+}): IntakeFileMimeType | null {
   const mime = file.type.toLowerCase().trim();
   if (mime === "application/pdf") return "application/pdf";
-  if (mime === "image/jpeg" || mime === "image/jpg") return "image/jpeg";
-  if (mime === "image/png") return "image/png";
+  if (mime === "application/msword") return "application/msword";
+  if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
 
   const ext = file.name.split(".").pop()?.toLowerCase();
   if (ext === "pdf") return "application/pdf";
-  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-  if (ext === "png") return "image/png";
+  if (ext === "doc") return "application/msword";
+  if (ext === "docx") {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
   return null;
 }
 
