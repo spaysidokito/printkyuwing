@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -7,6 +8,7 @@ import {
   Copy,
   FileText,
   Printer,
+  Receipt,
   RefreshCw,
   XCircle,
 } from "lucide-react";
@@ -64,6 +66,7 @@ function statusBadgeClass(status: OrderStatus): string {
 function PublicOrderStatusPage() {
   const initialOrder = Route.useLoaderData();
   const { token } = Route.useParams();
+  const [showReceipt, setShowReceipt] = useState(false);
 
   const {
     data: order,
@@ -123,7 +126,99 @@ function PublicOrderStatusPage() {
     }
   };
 
+  const handlePrintReceipt = () => {
+    setShowReceipt(true);
+    setTimeout(() => {
+      window.print();
+    }, 100);
+  };
+
   return (
+    <>
+      {/* Printable Receipt */}
+      {showReceipt && (
+        <div className="hidden print:block">
+          <div className="mx-auto max-w-xs p-8">
+            <div className="space-y-4 text-center">
+              <div>
+                <h1 className="text-xl font-bold">{order.shopName}</h1>
+                <p className="text-sm text-gray-600">Print Order Receipt</p>
+              </div>
+
+              <div className="border-y border-dashed border-gray-300 py-3">
+                <p className="text-xs text-gray-500">Queue Number</p>
+                <p className="text-3xl font-bold">#{order.queueNumber}</p>
+              </div>
+
+              <div className="space-y-1 text-left text-xs">
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Date</span>
+                  <span className="font-medium">
+                    {new Date(order.submittedAt).toLocaleDateString()}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Time</span>
+                  <span className="font-medium">
+                    {new Date(order.submittedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Status</span>
+                  <span className="font-medium">{ORDER_STATUS_LABELS[order.status]}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Payment</span>
+                  <span className="font-medium">{order.isPaid ? "PAID" : "UNPAID"}</span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-gray-300 pt-3">
+                <div className="mb-2 text-left text-xs font-semibold">FILES</div>
+                {order.files.map((file, idx) => (
+                  <div
+                    key={`${file.originalName}-${idx}`}
+                    className="mb-1 flex justify-between text-xs"
+                  >
+                    <span className="truncate">{file.originalName}</span>
+                    <span className="ml-2 shrink-0 text-gray-600">{file.pageCount}p</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-dashed border-gray-300 pt-3">
+                <div className="mb-2 text-left text-xs font-semibold">BREAKDOWN</div>
+                {order.breakdown.map((item) => (
+                  <div
+                    key={`${item.printType}-${item.paperSize}-${item.unitPrice}`}
+                    className="mb-1 flex justify-between text-xs"
+                  >
+                    <span>
+                      {PRINT_TYPE_LABELS[item.printType]} · {PAPER_SIZE_LABELS[item.paperSize]}
+                    </span>
+                    <span className="font-medium">{formatCurrency(item.lineTotal)}</span>
+                  </div>
+                ))}
+                <div className="mt-2 flex justify-between border-t border-gray-300 pt-2 text-sm font-bold">
+                  <span>TOTAL ({order.copies}x)</span>
+                  <span>{formatCurrency(order.totalAmount)}</span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-gray-300 pt-3 text-xs text-gray-500">
+                <p>Thank you for using {order.shopName}!</p>
+                <p className="mt-1">Keep this receipt for your records.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Regular Status Page */}
+      <div className={showReceipt ? "print:hidden" : ""}>
     <div className="min-h-screen bg-background">
       <header className="border-b border-border bg-card/85 backdrop-blur-xs">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
@@ -135,6 +230,10 @@ function PublicOrderStatusPage() {
             {order.shopName}
           </Link>
           <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={handlePrintReceipt}>
+              <Receipt className="mr-1.5 h-3.5 w-3.5" />
+              Print Receipt
+            </Button>
             <Button type="button" variant="outline" size="sm" onClick={handleCopyLink}>
               <Copy className="mr-1.5 h-3.5 w-3.5" />
               Save link
@@ -310,7 +409,16 @@ function PublicOrderStatusPage() {
               <span className="text-lg tabular-nums">{formatCurrency(order.totalAmount)}</span>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 space-y-2">
+              <Button 
+                type="button"
+                variant="default" 
+                className="w-full"
+                onClick={handlePrintReceipt}
+              >
+                <Receipt className="mr-2 h-4 w-4" />
+                View Receipt
+              </Button>
               <Button asChild variant="outline" className="w-full">
                 <Link to="/">Submit another print order</Link>
               </Button>
@@ -319,5 +427,7 @@ function PublicOrderStatusPage() {
         </Card>
       </main>
     </div>
+      </div>
+    </>
   );
 }
