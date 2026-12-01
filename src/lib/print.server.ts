@@ -843,3 +843,40 @@ export async function runAdminRetentionCleanup(): Promise<RetentionCleanupResult
   await assertAdmin();
   return runRetentionCleanup();
 }
+
+export async function deleteAdminOrder(orderId: string): Promise<void> {
+  await assertAdmin();
+  
+  // Get order files for cleanup
+  const { data: orderFiles, error: filesError } = await supabaseAdmin
+    .from("print_order_files")
+    .select("storage_path")
+    .eq("order_id", orderId);
+  
+  if (filesError) {
+    throw new Error(`Failed to fetch order files: ${filesError.message}`);
+  }
+  
+  // Delete files from storage
+  if (orderFiles && orderFiles.length > 0) {
+    const filePaths = orderFiles.map((f) => f.storage_path);
+    const { error: storageError } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .remove(filePaths);
+    
+    if (storageError) {
+      console.error("Failed to delete storage files:", storageError);
+      // Continue with order deletion even if storage cleanup fails
+    }
+  }
+  
+  // Delete the order (cascades to files and pages)
+  const { error: deleteError } = await supabaseAdmin
+    .from("print_orders")
+    .delete()
+    .eq("id", orderId);
+  
+  if (deleteError) {
+    throw new Error(`Failed to delete order: ${deleteError.message}`);
+  }
+}

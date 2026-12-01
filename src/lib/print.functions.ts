@@ -140,3 +140,11 @@ export const runAdminRetentionCleanupFn = createServerFn({ method: "POST" }).han
   const { runAdminRetentionCleanup } = await import("@/lib/print.server");
   return runAdminRetentionCleanup();
 });
+
+export const deleteAdminOrderFn = createServerFn({ method: "POST" })
+  .validator(z.object({ orderId: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const { deleteAdminOrder } = await import("@/lib/print.server");
+    await deleteAdminOrder(data.orderId);
+    return { ok: true };
+  });

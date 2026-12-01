@@ -25,7 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAdminSessionStatusFn, signOutAdminFn } from "@/lib/admin-session.functions";
-import { getAdminDashboardDataFn } from "@/lib/print.functions";
+import { getAdminDashboardDataFn, deleteAdminOrderFn } from "@/lib/print.functions";
 import type { AdminOrder, AdminSessionStatus } from "@/lib/print-types";
 
 export const Route = createFileRoute("/admin")({
@@ -59,7 +59,8 @@ function AdminWorkspacePage() {
     queryKey: ["admin-dashboard"],
     queryFn: () => getAdminDashboardDataFn(),
     enabled: sessionStatus.authenticated,
-    refetchInterval: 8_000,
+    refetchInterval: 15_000, // Increased from 8s to 15s for better performance
+    staleTime: 10_000, // Data considered fresh for 10s
   });
 
   const handleSignedIn = () => {
@@ -72,6 +73,16 @@ function AdminWorkspacePage() {
     queryClient.removeQueries({ queryKey: ["admin-dashboard"] });
     await refetchSession();
     toast.success("Signed out.");
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    try {
+      await deleteAdminOrderFn({ data: { orderId } });
+      toast.success("Order deleted successfully.");
+      await refetchDashboard();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to delete order.");
+    }
   };
 
   if (!sessionStatus.authenticated) {
@@ -199,7 +210,11 @@ function AdminWorkspacePage() {
               </TabsContent>
 
               <TabsContent value="history">
-                <AdminHistoryTab orders={dashboard.orders} />
+                <AdminHistoryTab
+                  orders={dashboard.orders}
+                  onEditOrder={setEditingOrder}
+                  onDeleteOrder={handleDeleteOrder}
+                />
               </TabsContent>
 
               <TabsContent value="settings">

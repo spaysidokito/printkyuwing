@@ -1,10 +1,26 @@
 import { useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Search, Trash2, Edit, MoreVertical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   formatCurrency,
   formatStudentIdentity,
@@ -14,6 +30,8 @@ import {
 
 interface AdminHistoryTabProps {
   orders: AdminOrder[];
+  onEditOrder: (order: AdminOrder) => void;
+  onDeleteOrder: (orderId: string) => void;
 }
 
 function localTodayIso(): string {
@@ -32,10 +50,12 @@ function escapeCsvCell(value: string | number | boolean | null): string {
   return str;
 }
 
-export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
+export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder }: AdminHistoryTabProps) {
   const today = useMemo(() => localTodayIso(), []);
   const [dateFrom, setDateFrom] = useState(today);
   const [dateTo, setDateTo] = useState(today);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [orderToDelete, setOrderToDelete] = useState<AdminOrder | null>(null);
 
   const filtered = useMemo(() => {
     const startMs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : 0;
@@ -43,9 +63,26 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
 
     return orders.filter((order) => {
       const ts = new Date(order.submittedAt).getTime();
-      return ts >= startMs && ts <= endMs;
+      const dateMatch = ts >= startMs && ts <= endMs;
+      
+      if (!searchQuery) return dateMatch;
+      
+      // Search by queue number, student name, student ID, or status
+      const query = searchQuery.toLowerCase();
+      const studentName = (order.studentName || "").toLowerCase();
+      const studentId = (order.studentId || "").toLowerCase();
+      const queueNum = String(order.queueNumber);
+      const status = order.status.toLowerCase();
+      
+      const searchMatch = 
+        queueNum.includes(query) ||
+        studentName.includes(query) ||
+        studentId.includes(query) ||
+        status.includes(query);
+      
+      return dateMatch && searchMatch;
     });
-  }, [orders, dateFrom, dateTo]);
+  }, [orders, dateFrom, dateTo, searchQuery]);
 
   const stats = useMemo(() => {
     let completed = 0;
@@ -120,6 +157,13 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
     URL.revokeObjectURL(url);
   };
 
+  const handleDelete = () => {
+    if (orderToDelete) {
+      onDeleteOrder(orderToDelete.id);
+      setOrderToDelete(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -147,6 +191,22 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
               onChange={(e) => setDateTo(e.target.value)}
               className="w-40"
             />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="history-search" className="text-xs">
+              Search
+            </Label>
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                id="history-search"
+                type="text"
+                placeholder="Queue #, name, ID..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-56 pl-9"
+              />
+            </div>
           </div>
         </div>
 
@@ -222,18 +282,21 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
                 <th className="px-4 py-2.5 font-medium">Status</th>
                 <th className="px-4 py-2.5 font-medium">Payment</th>
                 <th className="px-4 py-2.5 text-right font-medium">Total</th>
+                <th className="px-4 py-2.5 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/70">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                    No orders found in this date range.
+                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                    {searchQuery
+                      ? `No orders found matching "${searchQuery}"`
+                      : "No orders found in this date range."}
                   </td>
                 </tr>
               ) : (
                 filtered.map((order) => (
-                  <tr key={order.id}>
+                  <tr key={order.id} className="hover:bg-muted/50 transition-colors">
                     <td className="px-4 py-2.5 font-semibold tabular-nums">#{order.queueNumber}</td>
                     <td className="px-4 py-2.5 text-xs text-muted-foreground">
                       {new Date(order.submittedAt).toLocaleString()}
@@ -250,6 +313,29 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
                     <td className="px-4 py-2.5 text-right font-medium tabular-nums">
                       {formatCurrency(order.totalAmount)}
                     </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                            <MoreVertical className="h-4 w-4" />
+                            <span className="sr-only">Actions</span>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => onEditOrder(order)}>
+                            <Edit className="mr-2 h-4 w-4" />
+                            Edit Order
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => setOrderToDelete(order)}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Delete Order
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </td>
                   </tr>
                 ))
               )}
@@ -257,6 +343,27 @@ export function AdminHistoryTab({ orders }: AdminHistoryTabProps) {
           </table>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!orderToDelete} onOpenChange={() => setOrderToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Order?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete order #{orderToDelete?.queueNumber}?
+              <br />
+              <span className="font-medium">Student: {orderToDelete && formatStudentIdentity(orderToDelete)}</span>
+              <br />
+              This action cannot be undone. All files and order data will be permanently removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Delete Order
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
