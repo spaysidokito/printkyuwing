@@ -115,8 +115,19 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
   }, [filtered]);
 
   const handleExportCsv = () => {
-    // Export in Master Receipt format
-    const headers = [
+    // Export in exact Master Receipt format matching Excel
+    const csvRows: string[] = [];
+    
+    // Header
+    csvRows.push("Printer Service Receipt");
+    csvRows.push("");
+    csvRows.push("");
+    csvRows.push("");
+    csvRows.push("");
+    csvRows.push(`Date: ${new Date(dateFrom).toLocaleDateString()} - ${new Date(dateTo).toLocaleDateString()}`);
+    
+    // Main table headers with rate table
+    csvRows.push([
       "ITEM NO.",
       "NAME",
       "SIZE",
@@ -125,11 +136,102 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
       "RATE PER PAGE",
       "TOTAL",
       "AMOUNT DUE",
-    ];
-
-    const rows: string[] = [];
-    let itemNo = 1;
+      "",
+      "RATE PER PAGE",
+    ].join(","));
+    
+    // Rate table header row
+    csvRows.push([
+      "1",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Short",
+      "A4",
+      "Long",
+    ].join(","));
+    
+    csvRows.push([
+      "2",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "B&W",
+      "₱2.00",
+      "₱2.50",
+      "₱3.00",
+    ].join(","));
+    
+    csvRows.push([
+      "3",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Colored (S)",
+      "₱3.00",
+      "₱3.00",
+      "₱3.00",
+    ].join(","));
+    
+    csvRows.push([
+      "4",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Colored (L)",
+      "₱5.00",
+      "₱6.00",
+      "₱6.00",
+    ].join(","));
+    
+    csvRows.push("5");
+    csvRows.push([
+      "6",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Yellow = price per page. Change it here if prices change (the receipt updates automatically).",
+    ].join(","));
+    
+    csvRows.push([
+      "7",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Red in SIZE/TYPE = quantity entered but no size/type selected yet.",
+    ].join(","));
+    
+    csvRows.push("8");
+    
+    // Data rows starting from row 9
+    let itemNo = 9;
     let currentCustomerTotal = 0;
+    let grandTotal = 0;
 
     filtered.forEach((order) => {
       const customerName = formatStudentIdentity(order);
@@ -169,49 +271,60 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePa
           size,
           type,
           count,
-          rate.toFixed(2),
-          lineTotal.toFixed(2),
+          `₱${rate.toFixed(2)}`,
+          `₱${lineTotal.toFixed(2)}`,
           "", // Will be set on last row
         ];
 
-        rows.push(row.map(escapeCsvCell).join(","));
+        csvRows.push(row.map(escapeCsvCell).join(","));
         isFirstRowForCustomer = false;
       });
 
       // Set amount due on the last row of this customer
-      const lastRowIndex = rows.length - 1;
+      const lastRowIndex = csvRows.length - 1;
       if (lastRowIndex >= 0) {
-        const lastRowValue = rows[lastRowIndex];
+        const lastRowValue = csvRows[lastRowIndex];
         if (lastRowValue) {
           const lastRow = lastRowValue.split(",");
-          lastRow[7] = escapeCsvCell(currentCustomerTotal.toFixed(2));
-          rows[lastRowIndex] = lastRow.join(",");
+          lastRow[7] = escapeCsvCell(`₱${currentCustomerTotal.toFixed(2)}`);
+          csvRows[lastRowIndex] = lastRow.join(",");
+          grandTotal += currentCustomerTotal;
         }
         currentCustomerTotal = 0;
       }
     });
 
-    // Calculate grand total
-    const grandTotal = filtered.reduce((sum, order) => sum + order.totalAmount, 0);
+    // Fill empty rows up to row 44 (keep spacing like Excel)
+    while (itemNo <= 44) {
+      csvRows.push(`${itemNo++}`);
+    }
 
-    // Add grand total row
-    rows.push([
-      "",
-      "",
-      "",
+    // Grand total row
+    csvRows.push([
+      "45",
       "",
       "",
       "",
       "GRAND TOTAL",
-      escapeCsvCell(grandTotal.toFixed(2)),
+      "",
+      "",
+      `₱${grandTotal.toFixed(2)}`,
     ].join(","));
 
-    const csv = `\uFEFF${[headers.join(","), ...rows].join("\r\n")}`;
+    // Signature row
+    csvRows.push(`ICT/MIS STAFF: __________________,,,CASHIER: __________________`);
+
+    // Footer legend
+    csvRows.push(
+      `TYPE: B&W = black & white   •   COLORED (S) = small${escapeCsvCell(", only a little color (e.g. header only)")}   •   COLORED (L) = large / full color   •   AMOUNT DUE = customer total (blank NAME = same customer as above)`
+    );
+
+    const csv = `\uFEFF${csvRows.join("\r\n")}`;
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `master-receipt-${dateFrom || "all"}-to-${dateTo || "all"}.csv`;
+    link.download = `Master-Receipt-${dateFrom || "all"}-to-${dateTo || "all"}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
