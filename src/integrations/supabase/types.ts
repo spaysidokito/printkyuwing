@@ -14,7 +14,226 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      print_order_files: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          file_size_bytes: number
+          id: string
+          mime_type: string
+          needs_review: boolean
+          order_id: string
+          original_name: string
+          page_count: number
+          storage_path: string
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          file_size_bytes: number
+          id?: string
+          mime_type: string
+          needs_review?: boolean
+          order_id: string
+          original_name: string
+          page_count?: number
+          storage_path: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          file_size_bytes?: number
+          id?: string
+          mime_type?: string
+          needs_review?: boolean
+          order_id?: string
+          original_name?: string
+          page_count?: number
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "print_order_files_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "print_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      print_order_pages: {
+        Row: {
+          color_percent: number
+          confidence: number
+          created_at: string
+          file_id: string
+          id: string
+          page_number: number
+          paper_size: string
+          print_type: string
+          unit_price_snapshot: number
+        }
+        Insert: {
+          color_percent?: number
+          confidence?: number
+          created_at?: string
+          file_id: string
+          id?: string
+          page_number: number
+          paper_size: string
+          print_type: string
+          unit_price_snapshot: number
+        }
+        Update: {
+          color_percent?: number
+          confidence?: number
+          created_at?: string
+          file_id?: string
+          id?: string
+          page_number?: number
+          paper_size?: string
+          print_type?: string
+          unit_price_snapshot?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "print_order_pages_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "print_order_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      print_orders: {
+        Row: {
+          contact: string | null
+          copies: number
+          id: string
+          is_paid: boolean
+          notes: string
+          paid_at: string | null
+          queue_number: number
+          queue_position: number
+          section: string | null
+          status: string
+          status_token: string
+          student_id: string | null
+          student_name: string | null
+          submitted_at: string
+          total_amount: number
+          updated_at: string
+        }
+        Insert: {
+          contact?: string | null
+          copies?: number
+          id?: string
+          is_paid?: boolean
+          notes?: string
+          paid_at?: string | null
+          queue_number?: number
+          queue_position?: number
+          section?: string | null
+          status?: string
+          status_token?: string
+          student_id?: string | null
+          student_name?: string | null
+          submitted_at?: string
+          total_amount?: number
+          updated_at?: string
+        }
+        Update: {
+          contact?: string | null
+          copies?: number
+          id?: string
+          is_paid?: boolean
+          notes?: string
+          paid_at?: string | null
+          queue_number?: number
+          queue_position?: number
+          section?: string | null
+          status?: string
+          status_token?: string
+          student_id?: string | null
+          student_name?: string | null
+          submitted_at?: string
+          total_amount?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      print_prices: {
+        Row: {
+          paper_size: string
+          price_per_page: number
+          print_type: string
+          updated_at: string
+        }
+        Insert: {
+          paper_size: string
+          price_per_page: number
+          print_type: string
+          updated_at?: string
+        }
+        Update: {
+          paper_size?: string
+          price_per_page?: number
+          print_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      print_rate_limits: {
+        Row: {
+          identifier_hash: string
+          request_count: number
+          updated_at: string
+          window_started_at: string
+        }
+        Insert: {
+          identifier_hash: string
+          request_count?: number
+          updated_at?: string
+          window_started_at: string
+        }
+        Update: {
+          identifier_hash?: string
+          request_count?: number
+          updated_at?: string
+          window_started_at?: string
+        }
+        Relationships: []
+      }
+      print_settings: {
+        Row: {
+          color_threshold_percent: number
+          file_retention_days: number
+          id: number
+          max_file_size_bytes: number
+          queue_open: boolean
+          shop_name: string
+          updated_at: string
+        }
+        Insert: {
+          color_threshold_percent?: number
+          file_retention_days?: number
+          id?: number
+          max_file_size_bytes?: number
+          queue_open?: boolean
+          shop_name?: string
+          updated_at?: string
+        }
+        Update: {
+          color_threshold_percent?: number
+          file_retention_days?: number
+          id?: number
+          max_file_size_bytes?: number
+          queue_open?: boolean
+          shop_name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+PrintQueue keeps student pages in top-level TanStack routes and accesses Cloud database/storage only through server functions; its single admin uses an encrypted server-side shared-password session because students stay anonymous and no admin profiles are needed.
