@@ -32,6 +32,7 @@ interface AdminHistoryTabProps {
   orders: AdminOrder[];
   onEditOrder: (order: AdminOrder) => void;
   onDeleteOrder: (orderId: string) => void;
+  onTogglePayment: (orderId: string, isPaid: boolean) => void;
 }
 
 function localTodayIso(): string {
@@ -50,7 +51,7 @@ function escapeCsvCell(value: string | number | boolean | null): string {
   return str;
 }
 
-export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder }: AdminHistoryTabProps) {
+export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder, onTogglePayment }: AdminHistoryTabProps) {
   const today = useMemo(() => localTodayIso(), []);
   const [dateFrom, setDateFrom] = useState(today);
   const [dateTo, setDateTo] = useState(today);
@@ -306,7 +307,12 @@ export function AdminHistoryTab({ orders, onEditOrder, onDeleteOrder }: AdminHis
                       <Badge variant="outline">{ORDER_STATUS_LABELS[order.status]}</Badge>
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge variant={order.isPaid ? "default" : "outline"}>
+                      <Badge
+                        variant={order.isPaid ? "default" : "outline"}
+                        className="cursor-pointer hover:opacity-80 transition-opacity"
+                        onClick={() => onTogglePayment(order.id, !order.isPaid)}
+                        title={order.isPaid ? "Click to mark as unpaid" : "Click to mark as paid"}
+                      >
                         {order.isPaid ? "Paid" : "Unpaid"}
                       </Badge>
                     </td>

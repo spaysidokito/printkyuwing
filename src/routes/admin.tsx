@@ -25,7 +25,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAdminSessionStatusFn, signOutAdminFn } from "@/lib/admin-session.functions";
-import { getAdminDashboardDataFn, deleteAdminOrderFn } from "@/lib/print.functions";
+import { 
+  getAdminDashboardDataFn, 
+  deleteAdminOrderFn, 
+  updateAdminOrderStatusFn 
+} from "@/lib/print.functions";
 import type { AdminOrder, AdminSessionStatus } from "@/lib/print-types";
 
 export const Route = createFileRoute("/admin")({
@@ -82,6 +86,16 @@ function AdminWorkspacePage() {
       await refetchDashboard();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete order.");
+    }
+  };
+
+  const handleTogglePayment = async (orderId: string, isPaid: boolean) => {
+    try {
+      await updateAdminOrderStatusFn({ data: { orderId, isPaid } });
+      toast.success(isPaid ? "Marked as paid." : "Marked as unpaid.");
+      await refetchDashboard();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update payment status.");
     }
   };
 
@@ -214,6 +228,7 @@ function AdminWorkspacePage() {
                   orders={dashboard.orders}
                   onEditOrder={setEditingOrder}
                   onDeleteOrder={handleDeleteOrder}
+                  onTogglePayment={handleTogglePayment}
                 />
               </TabsContent>
 
