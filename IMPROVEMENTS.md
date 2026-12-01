@@ -21,9 +21,18 @@
 - Dropdown menu with edit and delete actions
 - Opens the existing order editor dialog
 
+**Toggle Payment Status**
+- **Click payment badges** to toggle between Paid/Unpaid
+- Instant update with visual feedback
+- Hover tooltip shows the action
+- No need to open the full editor for simple payment updates
+- Perfect for quick reconciliation during busy hours
+
 **Improved UI/UX**
 - Dropdown menu for row actions (Edit, Delete)
-- Hover states on table rows for better interactivity
+- **Clickable payment badges** for instant status toggle
+- Hover states on table rows and badges for better interactivity
+- Tooltips showing available actions
 - Better visual feedback with badges and status colors
 - Improved spacing and typography
 
@@ -141,6 +150,9 @@ After deployment, verify:
 - [ ] Delete removes order from list
 - [ ] Delete cleans up files from storage
 - [ ] Edit button opens order editor
+- [ ] **Click Paid badge toggles to Unpaid**
+- [ ] **Click Unpaid badge toggles to Paid**
+- [ ] **Payment toggle shows toast notification**
 - [ ] Performance feels snappier (less loading indicators)
 - [ ] No console errors
 
@@ -163,6 +175,12 @@ After deployment, verify:
 1. Click the ⋮ menu button
 2. Select "Edit Order"
 3. Make changes and save
+
+**To toggle payment status:**
+1. Find the order in history
+2. Click the **Paid** or **Unpaid** badge
+3. Status updates instantly
+4. ✅ Perfect for quick payment reconciliation!
 
 ## 🔮 Future Enhancements (Optional)
 
