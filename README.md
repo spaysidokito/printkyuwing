@@ -1,26 +1,35 @@
-# Printkyuwing
+# PrintQueue
 
-Implement exactly the screenshot and nothing else
-
-This project was built with [Lovable](https://lovable.dev).
+A mobile-first school print shop intake, page/color estimator, and queue management app built with TanStack Start and Lovable Cloud.
 
 **Live app**: https://printkyuwing.lovable.app
 
-## Build with Lovable
+## Features
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/2645d237-30d3-4dbe-a5e6-22b2405f3265).
+- **Student intake (`/`)**: Drag-and-drop PDF, JPG, or PNG files (with format guidance for Word/PowerPoint/HEIC), in-browser page-by-page paper size & color coverage analysis, locked rate calculation, flexible student identification (name or student ID), and direct signed-ticket upload.
+- **Public order status (`/status/$token`)**: Unguessable ticket link with 5-second auto-refresh, queue position ahead of you, payment badge, and receipt-safe order summary.
+- **Staff admin workspace (`/admin`)**: Shared-password encrypted session sign-in, live queue actions (`waiting`, `printing`, `ready`, `done`, `cancelled`), payment toggles, queue reordering, per-page override & total recalculation, private file downloads, printable receipts, 9-rate price matrix, shop settings (open/paused toggle, max file size, color threshold, retention days), counter QR poster, and date-filtered CSV export.
+- **Scheduled retention cleanup (`/api/public/cleanup`)**: Authenticated cron endpoint that removes expired print files from private Cloud storage and cleans up old rate-limit counters.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Required Secrets (Lovable Cloud / Local `.env`)
+
+Configure these server secrets in Lovable Cloud (or in `.env` for local development — never commit secrets):
+
+- `ADMIN_PASSWORD` — Shared staff password for `/admin`
+- `SESSION_SECRET` — Random 32+ character string used to encrypt the admin session cookie
+- `LOVABLE_CRON_SECRET` — Bearer secret checked by `/api/public/cleanup` (provided automatically when scheduled in Lovable Cloud)
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+```sh
+npm install
+npm run dev
+```
+
+Verify types, tests, and production build:
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+npx tsc --noEmit
+npm test
+npm run build
 ```

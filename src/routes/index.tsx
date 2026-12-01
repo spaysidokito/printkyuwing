@@ -1,23 +1,500 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ArrowRight, CheckCircle2, Loader2, PauseCircle, Printer, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { AnalyzedFileList, type QueuedClientFile } from "@/components/print/AnalyzedFileList";
+import { FileUploadZone } from "@/components/print/FileUploadZone";
+import { PriceSummaryCard } from "@/components/print/PriceSummaryCard";
+import { RateScheduleCard } from "@/components/print/RateScheduleCard";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { analyzePrintFile } from "@/lib/print-analysis";
+import {
+  createUploadTicketsFn,
+  getPublicIntakeConfigFn,
+  submitPrintOrderFn,
+} from "@/lib/print.functions";
+import { uploadFileWithTicket } from "@/lib/storage-upload";
+import type { PublicIntakeConfig, SupportedMimeType } from "@/lib/print-types";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+const RECENT_ORDER_STORAGE_KEY = "printqueue_recent_order";
+
+interface RecentOrderBanner {
+  statusToken: string;
+  queueNumber: number;
+  submittedAt: string;
+}
+
 export const Route = createFileRoute("/")({
-  component: Index,
+  loader: () => getPublicIntakeConfigFn(),
+  head: () => ({
+    meta: [
+      { title: "PrintQueue — Submit Print Order" },
+      {
+        name: "description",
+        content:
+          "Upload PDF or image files, get an instant page-by-page estimate, and join the campus print queue.",
+      },
+    ],
+  }),
+  component: StudentIntakePage,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function StudentIntakePage() {
+  const initialConfig = Route.useLoaderData();
+  const navigate = useNavigate();
+
+  const { data: config } = useQuery<PublicIntakeConfig>({
+    queryKey: ["public-intake-config"],
+    queryFn: () => getPublicIntakeConfigFn(),
+    initialData: initialConfig,
+    refetchInterval: 15_000,
+  });
+
+  const [files, setFiles] = useState<QueuedClientFile[]>([]);
+  const [copies, setCopies] = useState(1);
+  const [studentName, setStudentName] = useState("");
+  const [studentId, setStudentId] = useState("");
+  const [section, setSection] = useState("");
+  const [contact, setContact] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitPhase, setSubmitPhase] = useState<"idle" | "tickets" | "uploading" | "submitting">(
+    "idle",
+  );
+  const [uploadProgressText, setUploadProgressText] = useState("");
+  const [recentOrder, setRecentOrder] = useState<RecentOrderBanner | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RECENT_ORDER_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as RecentOrderBanner;
+      if (parsed?.statusToken && parsed?.queueNumber) {
+        setRecentOrder(parsed);
+      }
+    } catch {
+      // Ignore malformed storage values.
+    }
+  }, []);
+
+  const runAnalysisForItem = async (localId: string, file: File, thresholdPercent: number) => {
+    try {
+      const pages = await analyzePrintFile(file, thresholdPercent, (completed, total) => {
+        setFiles((prev) =>
+          prev.map((item) =>
+            item.localId === localId
+              ? { ...item, progressCompleted: completed, progressTotal: total }
+              : item,
+          ),
+        );
+      });
+
+      const needsReview = pages.some(
+        (page) => page.paperSize === "unknown" || page.confidence < 0.7,
+      );
+      setFiles((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? {
+                ...item,
+                status: "ready",
+                progressCompleted: pages.length,
+                progressTotal: pages.length,
+                pages,
+                needsReview,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not read this file. Make sure it is not password-protected or corrupted.";
+      setFiles((prev) =>
+        prev.map((item) =>
+          item.localId === localId ? { ...item, status: "error", errorMessage: message } : item,
+        ),
+      );
+    }
+  };
+
+  const handleFilesAccepted = (accepted: Array<{ file: File; mimeType: SupportedMimeType }>) => {
+    const newItems: QueuedClientFile[] = accepted.map(({ file, mimeType }) => ({
+      localId: crypto.randomUUID(),
+      file,
+      mimeType,
+      status: "analyzing",
+      progressCompleted: 0,
+      progressTotal: mimeType === "application/pdf" ? 0 : 1,
+      pages: [],
+      needsReview: false,
+    }));
+
+    setFiles((prev) => [...prev, ...newItems]);
+    for (const item of newItems) {
+      void runAnalysisForItem(item.localId, item.file, config.settings.colorThresholdPercent);
+    }
+  };
+
+  const handleRemoveFile = (localId: string) => {
+    setFiles((prev) => prev.filter((item) => item.localId !== localId));
+  };
+
+  const handleRetryFile = (localId: string) => {
+    const target = files.find((item) => item.localId === localId);
+    if (!target) return;
+    setFiles((prev) =>
+      prev.map((item) =>
+        item.localId === localId
+          ? { ...item, status: "analyzing", progressCompleted: 0, progressTotal: 0 }
+          : item,
+      ),
+    );
+    void runAnalysisForItem(localId, target.file, config.settings.colorThresholdPercent);
+  };
+
+  const isAnalyzing = files.some((f) => f.status === "analyzing");
+  const hasErrors = files.some((f) => f.status === "error");
+  const readyFiles = useMemo(() => files.filter((f) => f.status === "ready"), [files]);
+  const allAnalyzedPages = useMemo(() => readyFiles.flatMap((f) => f.pages), [readyFiles]);
+  const hasIdentity = studentName.trim().length > 0 || studentId.trim().length > 0;
+  const isSubmitting = submitPhase !== "idle";
+  const canSubmit =
+    config.backendConfigured &&
+    config.settings.queueOpen &&
+    readyFiles.length > 0 &&
+    !isAnalyzing &&
+    !hasErrors &&
+    hasIdentity &&
+    !isSubmitting;
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!config.settings.queueOpen) {
+      toast.error("The print queue is currently paused.");
+      return;
+    }
+    if (!hasIdentity) {
+      toast.error("Enter either your student name or student ID.");
+      return;
+    }
+    if (readyFiles.length === 0 || isAnalyzing || hasErrors) {
+      toast.error("Wait for all attached files to finish analyzing first.");
+      return;
+    }
+
+    try {
+      setSubmitPhase("tickets");
+      setUploadProgressText("Requesting secure upload slots…");
+
+      const tickets = await createUploadTicketsFn({
+        data: {
+          files: readyFiles.map((item) => ({
+            name: item.file.name,
+            mimeType: item.mimeType,
+            sizeBytes: item.file.size,
+          })),
+        },
+      });
+
+      setSubmitPhase("uploading");
+      for (let i = 0; i < readyFiles.length; i += 1) {
+        const item = readyFiles[i]!;
+        const ticket = tickets[i];
+        if (!ticket) throw new Error("Missing upload ticket for file.");
+        setUploadProgressText(`Uploading file ${i + 1} of ${readyFiles.length}…`);
+        await uploadFileWithTicket(ticket, item.file, item.mimeType);
+      }
+
+      setSubmitPhase("submitting");
+      setUploadProgressText("Finalizing queue number…");
+
+      const result = await submitPrintOrderFn({
+        data: {
+          ...(studentName.trim() ? { studentName: studentName.trim() } : {}),
+          ...(studentId.trim() ? { studentId: studentId.trim() } : {}),
+          ...(section.trim() ? { section: section.trim() } : {}),
+          ...(contact.trim() ? { contact: contact.trim() } : {}),
+          copies,
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
+          files: readyFiles.map((item, idx) => ({
+            storagePath: tickets[idx]!.path,
+            originalName: item.file.name,
+            mimeType: item.mimeType,
+            fileSizeBytes: item.file.size,
+            pages: item.pages,
+          })),
+        },
+      });
+
+      try {
+        window.localStorage.setItem(
+          RECENT_ORDER_STORAGE_KEY,
+          JSON.stringify({
+            statusToken: result.statusToken,
+            queueNumber: result.queueNumber,
+            submittedAt: new Date().toISOString(),
+          }),
+        );
+      } catch {
+        // Ignore storage quota issues.
+      }
+
+      toast.success(`Order #${result.queueNumber} submitted!`);
+      await navigate({ to: "/status/$token", params: { token: result.statusToken } });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not submit your print order.";
+      toast.error(message);
+    } finally {
+      setSubmitPhase("idle");
+      setUploadProgressText("");
+    }
+  };
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen bg-background">
+      <header className="border-b border-border bg-card/85 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
+              <Printer className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold leading-tight text-foreground sm:text-lg">
+                {config.settings.shopName}
+              </h1>
+              <p className="text-xs text-muted-foreground">Instant quote &amp; queue ticket</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {config.settings.queueOpen ? (
+              <Badge
+                variant="outline"
+                className="border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="mr-1 h-3 w-3" />
+                Open · {config.activeQueueCount} active
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/10 text-amber-800"
+              >
+                <PauseCircle className="mr-1 h-3 w-3" />
+                Queue Paused
+              </Badge>
+            )}
+            <Link
+              to="/admin"
+              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              Staff
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+        {recentOrder && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-2xs">
+            <div className="text-foreground">
+              Have a recent ticket? View live status for{" "}
+              <span className="font-semibold">Queue #{recentOrder.queueNumber}</span>.
+            </div>
+            <Link
+              to="/status/$token"
+              params={{ token: recentOrder.statusToken }}
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              Track order <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
+
+        {!config.backendConfigured && (
+          <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-950 dark:text-amber-100">
+            <PauseCircle className="h-4 w-4" />
+            <AlertTitle>Local preview mode (backend key missing)</AlertTitle>
+            <AlertDescription>
+              <code>SUPABASE_SERVICE_ROLE_KEY</code> is not set in local <code>.env</code>. You can
+              test file analysis and pricing estimates here; add the key locally or push to Lovable
+              Cloud to enable order submission.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {!config.settings.queueOpen && (
+          <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-950 dark:text-amber-100">
+            <PauseCircle className="h-4 w-4" />
+            <AlertTitle>Queue is temporarily paused</AlertTitle>
+            <AlertDescription>
+              The print shop is not accepting new submissions right now. You can still preview file
+              estimates below and submit once the queue reopens.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-[1.25fr_0.95fr]">
+          <div className="space-y-4">
+            <Card className="border-border shadow-xs">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">1. Upload your files</CardTitle>
+                <CardDescription>
+                  Each page is scanned in your browser for paper size and ink coverage before
+                  uploading.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <FileUploadZone
+                  maxFileSizeBytes={config.settings.maxFileSizeBytes}
+                  disabled={isSubmitting}
+                  onFilesAccepted={handleFilesAccepted}
+                />
+                <AnalyzedFileList
+                  items={files}
+                  rates={config.rates}
+                  disabled={isSubmitting}
+                  onRemove={handleRemoveFile}
+                  onRetry={handleRetryFile}
+                />
+              </CardContent>
+            </Card>
+
+            <RateScheduleCard
+              rates={config.rates}
+              colorThresholdPercent={config.settings.colorThresholdPercent}
+            />
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <PriceSummaryCard
+              pages={allAnalyzedPages}
+              copies={copies}
+              rates={config.rates}
+              isAnalyzing={isAnalyzing}
+              disabled={isSubmitting}
+              onCopiesChange={setCopies}
+            />
+
+            <Card className="border-border shadow-xs">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">2. Your details</CardTitle>
+                <CardDescription>
+                  Enter at least your <strong>name</strong> or <strong>student ID</strong> so staff
+                  can call your order.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="student-name">Student Name</Label>
+                    <Input
+                      id="student-name"
+                      placeholder="e.g. Maria Santos"
+                      value={studentName}
+                      maxLength={120}
+                      disabled={isSubmitting}
+                      onChange={(e) => setStudentName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="student-id">Student ID</Label>
+                    <Input
+                      id="student-id"
+                      placeholder="e.g. 2024-01482"
+                      value={studentId}
+                      maxLength={60}
+                      disabled={isSubmitting}
+                      onChange={(e) => setStudentId(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="section">
+                      Section / Course{" "}
+                      <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                    </Label>
+                    <Input
+                      id="section"
+                      placeholder="e.g. BSCS 3A"
+                      value={section}
+                      maxLength={80}
+                      disabled={isSubmitting}
+                      onChange={(e) => setSection(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contact">
+                      Contact{" "}
+                      <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                    </Label>
+                    <Input
+                      id="contact"
+                      placeholder="Phone, email, or Messenger"
+                      value={contact}
+                      maxLength={120}
+                      disabled={isSubmitting}
+                      onChange={(e) => setContact(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="notes">
+                    Print Instructions{" "}
+                    <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Textarea
+                    id="notes"
+                    rows={2}
+                    placeholder="e.g. Staple top-left, back-to-back if possible"
+                    value={notes}
+                    maxLength={500}
+                    disabled={isSubmitting}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
+
+                <Button type="submit" size="lg" className="w-full" disabled={!canSubmit}>
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      {uploadProgressText || "Submitting…"}
+                    </>
+                  ) : !config.backendConfigured ? (
+                    "Backend key required to submit"
+                  ) : !config.settings.queueOpen ? (
+                    "Queue is Paused"
+                  ) : (
+                    "Submit Print Order"
+                  )}
+                </Button>
+
+                {!hasIdentity && readyFiles.length > 0 && (
+                  <p className="text-center text-xs text-muted-foreground">
+                    Enter either a student name or student ID above to submit.
+                  </p>
+                )}
+
+                <div className="flex items-center justify-center gap-1.5 pt-1 text-xs text-muted-foreground">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Files stay private to print shop staff and auto-expire.</span>
+                </div>
+              </CardContent>
+            </Card>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }

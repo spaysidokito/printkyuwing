@@ -1,11 +1,21 @@
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import type { AnalyzedPage, PaperSize, PrintType } from "@/lib/print-types";
+import {
+  BW_NOISE_THRESHOLD_PERCENT,
+  classifyPrintType,
+  normalizeSupportedMimeType,
+  type AnalyzedPage,
+  type PaperSize,
+} from "@/lib/print-types";
 
-export const BW_NOISE_THRESHOLD_PERCENT = 0.2;
+export { BW_NOISE_THRESHOLD_PERCENT, classifyPrintType };
 export const PDF_SIZE_TOLERANCE_POINTS = 5;
 export const IMAGE_ASPECT_TOLERANCE = 0.06;
 
-const PAPER_DIMENSIONS: ReadonlyArray<{ size: Exclude<PaperSize, "unknown">; width: number; height: number }> = [
+const PAPER_DIMENSIONS: ReadonlyArray<{
+  size: Exclude<PaperSize, "unknown">;
+  width: number;
+  height: number;
+}> = [
   { size: "short", width: 612, height: 792 },
   { size: "a4", width: 595, height: 842 },
   { size: "long", width: 612, height: 936 },
@@ -66,15 +76,6 @@ export function calculateColorPercent(pixels: Uint8ClampedArray): number {
   return visiblePixels === 0 ? 0 : (coloredPixels / visiblePixels) * 100;
 }
 
-export function classifyPrintType(
-  colorPercent: number,
-  thresholdPercent: number,
-  noiseThresholdPercent = BW_NOISE_THRESHOLD_PERCENT,
-): PrintType {
-  if (colorPercent <= noiseThresholdPercent) return "bw";
-  return colorPercent < thresholdPercent ? "color_s" : "color_l";
-}
-
 function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -93,7 +94,9 @@ async function analyzeImage(
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("This browser could not analyze the image.");
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const colorPercent = calculateColorPercent(context.getImageData(0, 0, canvas.width, canvas.height).data);
+  const colorPercent = calculateColorPercent(
+    context.getImageData(0, 0, canvas.width, canvas.height).data,
+  );
   bitmap.close();
   canvas.width = 0;
   canvas.height = 0;
@@ -111,13 +114,14 @@ export async function analyzePrintFile(
   thresholdPercent: number,
   onProgress: (completed: number, total: number) => void,
 ): Promise<AnalyzedPage[]> {
-  if (file.type === "image/jpeg" || file.type === "image/png") {
+  const mimeType = normalizeSupportedMimeType(file);
+  if (mimeType === "image/jpeg" || mimeType === "image/png") {
     onProgress(0, 1);
     const page = await analyzeImage(file, thresholdPercent, 1);
     onProgress(1, 1);
     return [page];
   }
-  if (file.type !== "application/pdf") throw new Error("Choose a PDF, JPG, or PNG file.");
+  if (mimeType !== "application/pdf") throw new Error("Choose a PDF, JPG, or PNG file.");
 
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -136,7 +140,9 @@ export async function analyzePrintFile(
       const context = canvas.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("This browser could not analyze a PDF page.");
       await page.render({ canvas, viewport }).promise;
-      const colorPercent = calculateColorPercent(context.getImageData(0, 0, canvas.width, canvas.height).data);
+      const colorPercent = calculateColorPercent(
+        context.getImageData(0, 0, canvas.width, canvas.height).data,
+      );
       const size = detectPdfPaperSize(baseViewport.width, baseViewport.height);
       pages.push({
         pageNumber,

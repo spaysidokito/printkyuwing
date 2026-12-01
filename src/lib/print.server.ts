@@ -1,0 +1,845 @@
+import { createHash, randomUUID } from "node:crypto";
+import { getRequest } from "@tanstack/react-start/server";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { requireAdmin } from "@/lib/admin-session.server";
+import { buildPrintQuote } from "@/lib/print-pricing";
+import {
+  classifyPrintType,
+  INCOMING_STORAGE_PATH_REGEX,
+  PAPER_SIZES,
+  PRINT_TYPES,
+  STORAGE_BUCKET,
+  submitOrderSchema,
+  type AdminOrder,
+  type AdminOrderFile,
+  type AdminOrderPage,
+  type AdminPrintSettings,
+  type AnalyzedPage,
+  type OrderStatus,
+  type PaperSize,
+  type PricedPaperSize,
+  type PrintRate,
+  type PrintType,
+  type PublicIntakeConfig,
+  type PublicOrderBreakdownItem,
+  type PublicOrderStatus,
+  type RetentionCleanupResult,
+  type SubmitOrderPayload,
+  type SubmitOrderResult,
+  type SupportedMimeType,
+  type UploadTicket,
+  type UploadTicketRequestFile,
+} from "@/lib/print-types";
+
+const ACTIVE_STATUSES: readonly OrderStatus[] = ["waiting", "printing", "ready"];
+
+function cents(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function getClientIp(): string {
+  try {
+    const request = getRequest();
+    if (!request) return "unknown";
+    const cfIp = request.headers.get("cf-connecting-ip");
+    if (cfIp) return cfIp.trim();
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
+    const realIp = request.headers.get("x-real-ip");
+    if (realIp) return realIp.trim();
+  } catch {
+    // Request context may be unavailable outside HTTP lifecycle.
+  }
+  return "unknown";
+}
+
+export async function enforceRateLimit(
+  action: string,
+  maxRequests: number,
+  windowMs: number,
+): Promise<void> {
+  const identifierHash = createHash("sha256")
+    .update(`${action}:${getClientIp()}`, "utf8")
+    .digest("hex");
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  const { data: existing, error: fetchError } = await supabaseAdmin
+    .from("print_rate_limits")
+    .select("identifier_hash, window_started_at, request_count")
+    .eq("identifier_hash", identifierHash)
+    .maybeSingle();
+
+  if (fetchError) {
+    console.error("[RateLimit] lookup failed:", fetchError.message);
+    return;
+  }
+
+  if (!existing || now.getTime() - new Date(existing.window_started_at).getTime() >= windowMs) {
+    await supabaseAdmin.from("print_rate_limits").upsert(
+      {
+        identifier_hash: identifierHash,
+        window_started_at: nowIso,
+        request_count: 1,
+        updated_at: nowIso,
+      },
+      { onConflict: "identifier_hash" },
+    );
+    return;
+  }
+
+  if (existing.request_count >= maxRequests) {
+    throw new Error("Too many requests right now. Please wait a few minutes and try again.");
+  }
+
+  await supabaseAdmin
+    .from("print_rate_limits")
+    .update({
+      request_count: existing.request_count + 1,
+      updated_at: nowIso,
+    })
+    .eq("identifier_hash", identifierHash);
+}
+
+async function assertAdmin(): Promise<void> {
+  const isAdmin = await requireAdmin();
+  if (!isAdmin) throw new Error("Admin authentication required.");
+}
+
+async function loadSettingsAndRates(): Promise<{
+  settings: AdminPrintSettings;
+  rates: PrintRate[];
+}> {
+  const [{ data: settingsRow, error: settingsErr }, { data: rateRows, error: ratesErr }] =
+    await Promise.all([
+      supabaseAdmin
+        .from("print_settings")
+        .select(
+          "shop_name, queue_open, max_file_size_bytes, color_threshold_percent, file_retention_days",
+        )
+        .eq("id", 1)
+        .single(),
+      supabaseAdmin.from("print_prices").select("print_type, paper_size, price_per_page"),
+    ]);
+
+  if (settingsErr || !settingsRow) {
+    throw new Error(settingsErr?.message || "Print shop settings could not be loaded.");
+  }
+  if (ratesErr || !rateRows) {
+    throw new Error(ratesErr?.message || "Print pricing rates could not be loaded.");
+  }
+
+  const settings: AdminPrintSettings = {
+    shopName: settingsRow.shop_name,
+    queueOpen: settingsRow.queue_open,
+    maxFileSizeBytes: Number(settingsRow.max_file_size_bytes),
+    colorThresholdPercent: Number(settingsRow.color_threshold_percent),
+    fileRetentionDays: Number(settingsRow.file_retention_days),
+  };
+
+  const rates: PrintRate[] = rateRows.map((row) => ({
+    print_type: row.print_type as PrintType,
+    paper_size: row.paper_size as PricedPaperSize,
+    price_per_page: Number(row.price_per_page),
+  }));
+
+  return { settings, rates };
+}
+
+function extensionForMime(mimeType: SupportedMimeType): "pdf" | "jpg" | "png" {
+  switch (mimeType) {
+    case "application/pdf":
+      return "pdf";
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+  }
+}
+
+const DEFAULT_RATES: PrintRate[] = [
+  { print_type: "bw", paper_size: "short", price_per_page: 2.0 },
+  { print_type: "bw", paper_size: "a4", price_per_page: 2.5 },
+  { print_type: "bw", paper_size: "long", price_per_page: 3.0 },
+  { print_type: "color_s", paper_size: "short", price_per_page: 3.0 },
+  { print_type: "color_s", paper_size: "a4", price_per_page: 3.0 },
+  { print_type: "color_s", paper_size: "long", price_per_page: 3.0 },
+  { print_type: "color_l", paper_size: "short", price_per_page: 5.0 },
+  { print_type: "color_l", paper_size: "a4", price_per_page: 6.0 },
+  { print_type: "color_l", paper_size: "long", price_per_page: 6.0 },
+];
+
+export async function getPublicIntakeConfig(): Promise<PublicIntakeConfig> {
+  if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    return {
+      backendConfigured: false,
+      settings: {
+        shopName: "PrintQueue",
+        queueOpen: true,
+        maxFileSizeBytes: 26214400,
+        colorThresholdPercent: 15,
+      },
+      rates: DEFAULT_RATES,
+      activeQueueCount: 0,
+    };
+  }
+
+  const [{ settings, rates }, { count }] = await Promise.all([
+    loadSettingsAndRates(),
+    supabaseAdmin
+      .from("print_orders")
+      .select("id", { count: "exact", head: true })
+      .in("status", [...ACTIVE_STATUSES]),
+  ]);
+
+  return {
+    backendConfigured: true,
+    settings: {
+      shopName: settings.shopName,
+      queueOpen: settings.queueOpen,
+      maxFileSizeBytes: settings.maxFileSizeBytes,
+      colorThresholdPercent: settings.colorThresholdPercent,
+    },
+    rates,
+    activeQueueCount: count ?? 0,
+  };
+}
+
+export async function createUploadTickets(
+  files: UploadTicketRequestFile[],
+): Promise<UploadTicket[]> {
+  await enforceRateLimit("upload-ticket", 30, 5 * 60 * 1000);
+  const { settings } = await loadSettingsAndRates();
+
+  if (!settings.queueOpen) {
+    throw new Error("The print queue is currently paused. Check back when the shop reopens.");
+  }
+
+  for (const file of files) {
+    if (file.sizeBytes <= 0 || file.sizeBytes > settings.maxFileSizeBytes) {
+      const limitMb = Math.round(settings.maxFileSizeBytes / (1024 * 1024));
+      throw new Error(`"${file.name}" exceeds the ${limitMb} MB file size limit.`);
+    }
+  }
+
+  const tickets: UploadTicket[] = [];
+  for (const file of files) {
+    const ext = extensionForMime(file.mimeType);
+    const storagePath = `incoming/${randomUUID()}.${ext}`;
+    const { data, error } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .createSignedUploadUrl(storagePath);
+    if (error || !data) {
+      throw new Error(error?.message || "Could not create an upload ticket for this file.");
+    }
+    tickets.push({
+      path: data.path,
+      token: data.token,
+      signedUrl: data.signedUrl,
+    });
+  }
+
+  return tickets;
+}
+
+function findUnitRate(rates: PrintRate[], printType: PrintType, paperSize: PaperSize): number {
+  const effectiveSize: PricedPaperSize = paperSize === "unknown" ? "a4" : paperSize;
+  const rate = rates.find(
+    (item) => item.print_type === printType && item.paper_size === effectiveSize,
+  );
+  if (!rate) throw new Error(`Missing rate for ${printType} on ${effectiveSize}`);
+  return Number(rate.price_per_page);
+}
+
+export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<SubmitOrderResult> {
+  await enforceRateLimit("submit-order", 10, 5 * 60 * 1000);
+  const payload = submitOrderSchema.parse(rawPayload);
+  const { settings, rates } = await loadSettingsAndRates();
+
+  if (!settings.queueOpen) {
+    throw new Error(
+      "The print queue is currently paused. New orders cannot be submitted right now.",
+    );
+  }
+
+  const totalPages = payload.files.reduce((sum, file) => sum + file.pages.length, 0);
+  if (totalPages === 0 || totalPages > 1000) {
+    throw new Error("Orders must contain between 1 and 1,000 pages total.");
+  }
+
+  const seenPaths = new Set<string>();
+  for (const file of payload.files) {
+    if (!INCOMING_STORAGE_PATH_REGEX.test(file.storagePath)) {
+      throw new Error(`Invalid storage path for "${file.originalName}".`);
+    }
+    if (seenPaths.has(file.storagePath)) {
+      throw new Error("Duplicate uploaded file reference detected.");
+    }
+    seenPaths.add(file.storagePath);
+
+    if (file.fileSizeBytes <= 0 || file.fileSizeBytes > settings.maxFileSizeBytes) {
+      const limitMb = Math.round(settings.maxFileSizeBytes / (1024 * 1024));
+      throw new Error(`"${file.originalName}" exceeds the ${limitMb} MB limit.`);
+    }
+
+    const { data: exists, error: existsErr } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .exists(file.storagePath);
+    if (existsErr || !exists) {
+      throw new Error(
+        `Uploaded file "${file.originalName}" was not found in storage. Please re-upload and try again.`,
+      );
+    }
+  }
+
+  // Recompute printType and unit prices authoritatively on the server.
+  const serverFiles = payload.files.map((file) => {
+    const pages = file.pages.map((page): AnalyzedPage & { unitPriceSnapshot: number } => {
+      const printType = classifyPrintType(page.colorPercent, settings.colorThresholdPercent);
+      const unitPriceSnapshot = findUnitRate(rates, printType, page.paperSize);
+      return {
+        pageNumber: page.pageNumber,
+        paperSize: page.paperSize,
+        printType,
+        colorPercent: page.colorPercent,
+        confidence: page.confidence,
+        unitPriceSnapshot,
+      };
+    });
+    const needsReview = pages.some((page) => page.paperSize === "unknown" || page.confidence < 0.7);
+    return { ...file, pages, needsReview };
+  });
+
+  const allAnalyzedPages = serverFiles.flatMap((f) => f.pages);
+  const quote = buildPrintQuote(allAnalyzedPages, payload.copies, rates);
+
+  const { data: topQueue } = await supabaseAdmin
+    .from("print_orders")
+    .select("queue_position")
+    .in("status", [...ACTIVE_STATUSES])
+    .order("queue_position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const nextPosition = Number(topQueue?.queue_position ?? 0) + 1;
+
+  const { data: orderRow, error: orderErr } = await supabaseAdmin
+    .from("print_orders")
+    .insert({
+      student_name: payload.studentName?.trim() || null,
+      student_id: payload.studentId?.trim() || null,
+      section: payload.section?.trim() || null,
+      contact: payload.contact?.trim() || null,
+      copies: payload.copies,
+      notes: payload.notes?.trim() ?? "",
+      status: "waiting",
+      is_paid: false,
+      total_amount: quote.total,
+      queue_position: nextPosition,
+    })
+    .select("id, status_token, queue_number, total_amount")
+    .single();
+
+  if (orderErr || !orderRow) {
+    throw new Error(orderErr?.message || "Could not create your print order.");
+  }
+
+  try {
+    for (const file of serverFiles) {
+      const { data: fileRow, error: fileErr } = await supabaseAdmin
+        .from("print_order_files")
+        .insert({
+          order_id: orderRow.id,
+          original_name: file.originalName,
+          storage_path: file.storagePath,
+          mime_type: file.mimeType,
+          file_size_bytes: file.fileSizeBytes,
+          page_count: file.pages.length,
+          needs_review: file.needsReview,
+        })
+        .select("id")
+        .single();
+
+      if (fileErr || !fileRow) {
+        throw new Error(fileErr?.message || `Could not save file "${file.originalName}".`);
+      }
+
+      const pageInserts = file.pages.map((page) => ({
+        file_id: fileRow.id,
+        page_number: page.pageNumber,
+        paper_size: page.paperSize,
+        print_type: page.printType,
+        color_percent: page.colorPercent,
+        confidence: page.confidence,
+        unit_price_snapshot: page.unitPriceSnapshot,
+      }));
+
+      const { error: pagesErr } = await supabaseAdmin.from("print_order_pages").insert(pageInserts);
+      if (pagesErr) {
+        throw new Error(
+          pagesErr.message || `Could not save page analysis for "${file.originalName}".`,
+        );
+      }
+    }
+  } catch (err) {
+    await supabaseAdmin.from("print_orders").delete().eq("id", orderRow.id);
+    throw err;
+  }
+
+  return {
+    statusToken: orderRow.status_token,
+    queueNumber: Number(orderRow.queue_number),
+    totalAmount: Number(orderRow.total_amount),
+  };
+}
+
+export async function getPublicOrderStatus(token: string): Promise<PublicOrderStatus | null> {
+  const [{ data: order, error: orderErr }, { data: settingsRow }] = await Promise.all([
+    supabaseAdmin
+      .from("print_orders")
+      .select(
+        "id, queue_number, queue_position, copies, status, is_paid, total_amount, submitted_at, updated_at",
+      )
+      .eq("status_token", token)
+      .maybeSingle(),
+    supabaseAdmin.from("print_settings").select("shop_name").eq("id", 1).maybeSingle(),
+  ]);
+
+  if (orderErr) throw new Error(orderErr.message);
+  if (!order) return null;
+
+  let aheadCount = 0;
+  if (order.status === "waiting") {
+    const { data: activeRows } = await supabaseAdmin
+      .from("print_orders")
+      .select("id, queue_position, queue_number")
+      .in("status", ["waiting", "printing"]);
+
+    if (activeRows) {
+      aheadCount = activeRows.filter(
+        (row) =>
+          row.id !== order.id &&
+          (row.queue_position < order.queue_position ||
+            (row.queue_position === order.queue_position && row.queue_number < order.queue_number)),
+      ).length;
+    }
+  }
+
+  const { data: fileRows, error: filesErr } = await supabaseAdmin
+    .from("print_order_files")
+    .select("id, original_name, page_count, needs_review")
+    .eq("order_id", order.id)
+    .order("created_at", { ascending: true });
+
+  if (filesErr) throw new Error(filesErr.message);
+
+  const fileIds = (fileRows ?? []).map((f) => f.id);
+  const breakdownMap = new Map<string, PublicOrderBreakdownItem>();
+
+  if (fileIds.length > 0) {
+    const { data: pageRows, error: pagesErr } = await supabaseAdmin
+      .from("print_order_pages")
+      .select("print_type, paper_size, unit_price_snapshot")
+      .in("file_id", fileIds);
+
+    if (pagesErr) throw new Error(pagesErr.message);
+
+    for (const page of pageRows ?? []) {
+      const unitPrice = Number(page.unit_price_snapshot);
+      const key = `${page.print_type}:${page.paper_size}:${unitPrice}`;
+      const existing = breakdownMap.get(key);
+      if (existing) {
+        existing.pageCount += 1;
+        existing.lineTotal = cents(existing.pageCount * existing.unitPrice);
+      } else {
+        breakdownMap.set(key, {
+          printType: page.print_type as PrintType,
+          paperSize: page.paper_size as PaperSize,
+          pageCount: 1,
+          unitPrice,
+          lineTotal: cents(unitPrice),
+        });
+      }
+    }
+  }
+
+  return {
+    shopName: settingsRow?.shop_name ?? "PrintQueue",
+    queueNumber: Number(order.queue_number),
+    aheadCount,
+    status: order.status as OrderStatus,
+    isPaid: order.is_paid,
+    copies: order.copies,
+    totalAmount: Number(order.total_amount),
+    submittedAt: order.submitted_at,
+    updatedAt: order.updated_at,
+    files: (fileRows ?? []).map((f) => ({
+      originalName: f.original_name,
+      pageCount: f.page_count,
+      needsReview: f.needs_review,
+    })),
+    breakdown: [...breakdownMap.values()].sort((a, b) =>
+      `${a.printType}:${a.paperSize}`.localeCompare(`${b.printType}:${b.paperSize}`),
+    ),
+  };
+}
+
+export async function getAdminDashboardData(): Promise<{
+  orders: AdminOrder[];
+  rates: PrintRate[];
+  settings: AdminPrintSettings;
+}> {
+  await assertAdmin();
+
+  const [{ settings, rates }, { data: orderRows, error: ordersErr }] = await Promise.all([
+    loadSettingsAndRates(),
+    supabaseAdmin
+      .from("print_orders")
+      .select("*")
+      .order("submitted_at", { ascending: false })
+      .limit(500),
+  ]);
+
+  if (ordersErr) throw new Error(ordersErr.message);
+
+  const orders = orderRows ?? [];
+  const orderIds = orders.map((o) => o.id);
+
+  const filesByOrder = new Map<string, AdminOrderFile[]>();
+  const pagesByFile = new Map<string, AdminOrderPage[]>();
+
+  if (orderIds.length > 0) {
+    const { data: fileRows, error: filesErr } = await supabaseAdmin
+      .from("print_order_files")
+      .select("*")
+      .in("order_id", orderIds)
+      .order("created_at", { ascending: true });
+
+    if (filesErr) throw new Error(filesErr.message);
+
+    const fileIds = (fileRows ?? []).map((f) => f.id);
+    if (fileIds.length > 0) {
+      const { data: pageRows, error: pagesErr } = await supabaseAdmin
+        .from("print_order_pages")
+        .select("*")
+        .in("file_id", fileIds)
+        .order("page_number", { ascending: true });
+
+      if (pagesErr) throw new Error(pagesErr.message);
+
+      for (const page of pageRows ?? []) {
+        const list = pagesByFile.get(page.file_id) ?? [];
+        list.push({
+          id: page.id,
+          fileId: page.file_id,
+          pageNumber: page.page_number,
+          paperSize: page.paper_size as PaperSize,
+          printType: page.print_type as PrintType,
+          colorPercent: Number(page.color_percent),
+          confidence: Number(page.confidence),
+          unitPriceSnapshot: Number(page.unit_price_snapshot),
+        });
+        pagesByFile.set(page.file_id, list);
+      }
+    }
+
+    for (const file of fileRows ?? []) {
+      const list = filesByOrder.get(file.order_id) ?? [];
+      list.push({
+        id: file.id,
+        orderId: file.order_id,
+        originalName: file.original_name,
+        storagePath: file.storage_path,
+        mimeType: file.mime_type as SupportedMimeType,
+        fileSizeBytes: Number(file.file_size_bytes),
+        pageCount: file.page_count,
+        needsReview: file.needs_review,
+        deletedAt: file.deleted_at,
+        createdAt: file.created_at,
+        pages: pagesByFile.get(file.id) ?? [],
+      });
+      filesByOrder.set(file.order_id, list);
+    }
+  }
+
+  const mappedOrders: AdminOrder[] = orders.map((order) => ({
+    id: order.id,
+    statusToken: order.status_token,
+    queueNumber: Number(order.queue_number),
+    queuePosition: Number(order.queue_position),
+    studentName: order.student_name,
+    studentId: order.student_id,
+    section: order.section,
+    contact: order.contact,
+    copies: order.copies,
+    notes: order.notes,
+    status: order.status as OrderStatus,
+    isPaid: order.is_paid,
+    paidAt: order.paid_at,
+    totalAmount: Number(order.total_amount),
+    submittedAt: order.submitted_at,
+    updatedAt: order.updated_at,
+    files: filesByOrder.get(order.id) ?? [],
+  }));
+
+  return { orders: mappedOrders, rates, settings };
+}
+
+export async function updateAdminOrderStatus(input: {
+  orderId: string;
+  status?: OrderStatus;
+  isPaid?: boolean;
+}): Promise<void> {
+  await assertAdmin();
+  const nowIso = new Date().toISOString();
+  const patch: {
+    updated_at: string;
+    status?: string;
+    is_paid?: boolean;
+    paid_at?: string | null;
+  } = { updated_at: nowIso };
+  if (input.status !== undefined) patch.status = input.status;
+  if (input.isPaid !== undefined) {
+    patch.is_paid = input.isPaid;
+    patch.paid_at = input.isPaid ? nowIso : null;
+  }
+
+  const { error } = await supabaseAdmin.from("print_orders").update(patch).eq("id", input.orderId);
+  if (error) throw new Error(error.message);
+}
+
+export async function reorderAdminQueue(input: {
+  orderId: string;
+  direction: "up" | "down";
+}): Promise<void> {
+  await assertAdmin();
+
+  const { data: activeRows, error } = await supabaseAdmin
+    .from("print_orders")
+    .select("id, queue_position, queue_number")
+    .in("status", [...ACTIVE_STATUSES])
+    .order("queue_position", { ascending: true })
+    .order("queue_number", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  if (!activeRows || activeRows.length < 2) return;
+
+  const index = activeRows.findIndex((row) => row.id === input.orderId);
+  if (index === -1) return;
+
+  const targetIndex = input.direction === "up" ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= activeRows.length) return;
+
+  const orderedIds = activeRows.map((r) => r.id);
+  const currentId = orderedIds[index]!;
+  const swapId = orderedIds[targetIndex]!;
+  orderedIds[index] = swapId;
+  orderedIds[targetIndex] = currentId;
+
+  const nowIso = new Date().toISOString();
+  await Promise.all(
+    orderedIds.map((id, pos) =>
+      supabaseAdmin
+        .from("print_orders")
+        .update({ queue_position: pos + 1, updated_at: nowIso })
+        .eq("id", id),
+    ),
+  );
+}
+
+export async function updateAdminOrderDetails(input: {
+  orderId: string;
+  copies: number;
+  notes: string;
+  pageUpdates: Array<{ pageId: string; paperSize: PricedPaperSize; printType: PrintType }>;
+}): Promise<void> {
+  await assertAdmin();
+
+  const [{ rates }, { data: fileRows, error: filesErr }] = await Promise.all([
+    loadSettingsAndRates(),
+    supabaseAdmin.from("print_order_files").select("id").eq("order_id", input.orderId),
+  ]);
+  if (filesErr) throw new Error(filesErr.message);
+
+  const fileIds = (fileRows ?? []).map((f) => f.id);
+  const updateMap = new Map(input.pageUpdates.map((u) => [u.pageId, u]));
+
+  let perCopySubtotal = 0;
+  if (fileIds.length > 0) {
+    const { data: pageRows, error: pagesErr } = await supabaseAdmin
+      .from("print_order_pages")
+      .select("id, file_id, paper_size, print_type, confidence, unit_price_snapshot")
+      .in("file_id", fileIds);
+    if (pagesErr) throw new Error(pagesErr.message);
+
+    const fileReviewState = new Map<string, boolean>();
+    for (const fileId of fileIds) fileReviewState.set(fileId, false);
+
+    for (const page of pageRows ?? []) {
+      const override = updateMap.get(page.id);
+      if (override) {
+        const unitPrice = findUnitRate(rates, override.printType, override.paperSize);
+        perCopySubtotal = cents(perCopySubtotal + unitPrice);
+        const { error: updErr } = await supabaseAdmin
+          .from("print_order_pages")
+          .update({
+            paper_size: override.paperSize,
+            print_type: override.printType,
+            confidence: 1,
+            unit_price_snapshot: unitPrice,
+          })
+          .eq("id", page.id);
+        if (updErr) throw new Error(updErr.message);
+      } else {
+        perCopySubtotal = cents(perCopySubtotal + Number(page.unit_price_snapshot));
+        if (page.paper_size === "unknown" || Number(page.confidence) < 0.7) {
+          fileReviewState.set(page.file_id, true);
+        }
+      }
+    }
+
+    await Promise.all(
+      [...fileReviewState.entries()].map(([fileId, needsReview]) =>
+        supabaseAdmin
+          .from("print_order_files")
+          .update({ needs_review: needsReview })
+          .eq("id", fileId),
+      ),
+    );
+  }
+
+  const totalAmount = cents(perCopySubtotal * input.copies);
+  const { error: orderErr } = await supabaseAdmin
+    .from("print_orders")
+    .update({
+      copies: input.copies,
+      notes: input.notes.trim(),
+      total_amount: totalAmount,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.orderId);
+
+  if (orderErr) throw new Error(orderErr.message);
+}
+
+export async function getAdminFileDownloadUrl(
+  fileId: string,
+): Promise<{ url: string; fileName: string }> {
+  await assertAdmin();
+
+  const { data: file, error } = await supabaseAdmin
+    .from("print_order_files")
+    .select("storage_path, original_name, deleted_at")
+    .eq("id", fileId)
+    .maybeSingle();
+
+  if (error || !file) throw new Error("File record was not found.");
+  if (file.deleted_at) throw new Error("This file was already removed by retention cleanup.");
+
+  const { data: signed, error: signErr } = await supabaseAdmin.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(file.storage_path, 60, { download: file.original_name });
+
+  if (signErr || !signed?.signedUrl) {
+    throw new Error(signErr?.message || "Could not generate a download link.");
+  }
+
+  return { url: signed.signedUrl, fileName: file.original_name };
+}
+
+export async function updateAdminPrices(rates: PrintRate[]): Promise<void> {
+  await assertAdmin();
+
+  for (const printType of PRINT_TYPES) {
+    for (const paperSize of PAPER_SIZES) {
+      const match = rates.find((r) => r.print_type === printType && r.paper_size === paperSize);
+      if (!match || !Number.isFinite(match.price_per_page) || match.price_per_page < 0) {
+        throw new Error(`Invalid rate for ${printType} (${paperSize}).`);
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const rows = rates.map((r) => ({
+    print_type: r.print_type,
+    paper_size: r.paper_size,
+    price_per_page: cents(r.price_per_page),
+    updated_at: nowIso,
+  }));
+
+  const { error } = await supabaseAdmin
+    .from("print_prices")
+    .upsert(rows, { onConflict: "print_type,paper_size" });
+
+  if (error) throw new Error(error.message);
+}
+
+export async function updateAdminSettings(settings: AdminPrintSettings): Promise<void> {
+  await assertAdmin();
+
+  const { error } = await supabaseAdmin
+    .from("print_settings")
+    .update({
+      shop_name: settings.shopName.trim() || "PrintQueue",
+      queue_open: settings.queueOpen,
+      max_file_size_bytes: settings.maxFileSizeBytes,
+      color_threshold_percent: settings.colorThresholdPercent,
+      file_retention_days: settings.fileRetentionDays,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", 1);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function runRetentionCleanup(): Promise<RetentionCleanupResult> {
+  const { settings } = await loadSettingsAndRates();
+  const cutoffIso = new Date(
+    Date.now() - settings.fileRetentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const { data: expiredFiles, error: filesErr } = await supabaseAdmin
+    .from("print_order_files")
+    .select("id, storage_path")
+    .is("deleted_at", null)
+    .lt("created_at", cutoffIso)
+    .limit(200);
+
+  if (filesErr) throw new Error(filesErr.message);
+
+  let deletedFiles = 0;
+  if (expiredFiles && expiredFiles.length > 0) {
+    const paths = expiredFiles.map((f) => f.storage_path);
+    const { error: removeErr } = await supabaseAdmin.storage.from(STORAGE_BUCKET).remove(paths);
+    if (removeErr) {
+      console.error("[Cleanup] Storage removal warning:", removeErr.message);
+    }
+
+    const ids = expiredFiles.map((f) => f.id);
+    const { error: markErr } = await supabaseAdmin
+      .from("print_order_files")
+      .update({ deleted_at: new Date().toISOString() })
+      .in("id", ids);
+
+    if (markErr) throw new Error(markErr.message);
+    deletedFiles = expiredFiles.length;
+  }
+
+  const rateLimitCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: deletedLimits } = await supabaseAdmin
+    .from("print_rate_limits")
+    .delete()
+    .lt("updated_at", rateLimitCutoff)
+    .select("identifier_hash");
+
+  return {
+    deletedFiles,
+    deletedRateLimits: deletedLimits?.length ?? 0,
+    retentionDays: settings.fileRetentionDays,
+  };
+}
+
+export async function runAdminRetentionCleanup(): Promise<RetentionCleanupResult> {
+  await assertAdmin();
+  return runRetentionCleanup();
+}
