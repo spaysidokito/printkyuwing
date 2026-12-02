@@ -219,7 +219,7 @@ def convert_to_pdf(content: bytes, extension: str, max_bytes: int) -> bytes:
                 check=False,
                 capture_output=True,
                 timeout=CONVERSION_TIMEOUT_SECONDS,
-                env={**os.environ, "HOME": temp_dir, "SAL_USE_VCLPLUGIN": "gen"},
+                env={**os.environ, "HOME": temp_dir, "SAL_USE_VCLPLUGIN": "svp"},
             )
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=422, detail="Word-to-PDF conversion timed out.") from None
