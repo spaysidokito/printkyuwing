@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       print_order_files: {
         Row: {
+          copies: number
           created_at: string
           deleted_at: string | null
           file_size_bytes: number
@@ -27,7 +28,9 @@ export type Database = {
           page_count: number
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
+          copies?: number
           created_at?: string
           deleted_at?: string | null
           file_size_bytes: number
@@ -40,6 +43,7 @@ export type Database = {
           storage_path: string
         }
         Update: {
+          copies?: number
           created_at?: string
           deleted_at?: string | null
           file_size_bytes?: number
@@ -73,6 +77,7 @@ export type Database = {
           print_type: string
           unit_price_snapshot: number
         }
+        ComputedFields: never
         Insert: {
           color_percent?: number
           confidence?: number
@@ -124,6 +129,7 @@ export type Database = {
           total_amount: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           contact?: string | null
           copies?: number
@@ -169,6 +175,7 @@ export type Database = {
           print_type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           paper_size: string
           price_per_page: number
@@ -190,6 +197,7 @@ export type Database = {
           updated_at: string
           window_started_at: string
         }
+        ComputedFields: never
         Insert: {
           identifier_hash: string
           request_count?: number
@@ -214,6 +222,7 @@ export type Database = {
           shop_name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color_threshold_percent?: number
           file_retention_days?: number

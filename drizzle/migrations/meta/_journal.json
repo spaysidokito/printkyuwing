@@ -15,6 +15,13 @@
       "when": 1796102534400,
       "tag": "0001_printqueue_upload_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796273584894,
+      "tag": "0002_add_print_order_file_copies",
+      "breakpoints": true
     }
   ]
 }
