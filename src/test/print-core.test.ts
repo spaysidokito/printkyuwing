@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateColorPercent, classifyPrintType, detectPdfPaperSize } from "@/lib/print-analysis";
-import { buildPrintQuote } from "@/lib/print-pricing";
+import { buildPrintOrderQuote, buildPrintQuote } from "@/lib/print-pricing";
 import {
   INCOMING_STORAGE_PATH_REGEX,
   normalizeIntakeFileMimeType,
@@ -80,6 +80,35 @@ describe("PrintQueue pricing and validation", () => {
     expect(quote.needsReview).toBe(true);
   });
 
+  it("prices each file with its own copy count", () => {
+    const bwPage: AnalyzedPage = {
+      pageNumber: 1,
+      paperSize: "short",
+      printType: "bw",
+      colorPercent: 0,
+      confidence: 1,
+    };
+    const colorPage: AnalyzedPage = {
+      pageNumber: 1,
+      paperSize: "a4",
+      printType: "color_l",
+      colorPercent: 25,
+      confidence: 1,
+    };
+
+    const quote = buildPrintOrderQuote(
+      [
+        { pages: [bwPage], copies: 3 },
+        { pages: [colorPage], copies: 2 },
+      ],
+      DEFAULT_RATES,
+    );
+
+    expect(quote.pageCount).toBe(5);
+    expect(quote.total).toBe(18);
+    expect(quote.lineItems.map((item) => item.lineTotal)).toEqual([6, 12]);
+  });
+
   it("requires either studentName or studentId on order submission", () => {
     const validFile = {
       storagePath: "incoming/123e4567-e89b-42d3-a456-426614174000.pdf",
@@ -121,6 +150,20 @@ describe("PrintQueue pricing and validation", () => {
         files: [validFile],
       }).success,
     ).toBe(true);
+
+    expect(
+      submitOrderSchema.safeParse({
+        studentName: "Maria Santos",
+        files: [{ ...validFile, copies: 3 }],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      submitOrderSchema.safeParse({
+        studentName: "Maria Santos",
+        files: [{ ...validFile, copies: 1000 }],
+      }).success,
+    ).toBe(false);
   });
 
   it("accepts PDFs and Word documents, but rejects image and unsupported formats", () => {

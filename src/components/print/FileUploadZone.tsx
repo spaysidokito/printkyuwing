@@ -114,12 +114,12 @@ export function FileUploadZone({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-8 text-center transition-colors ${
+        className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-9 text-center transition-all duration-200 ${
           disabled
             ? "cursor-not-allowed border-border/60 bg-muted/40 opacity-60"
             : isDragging
-              ? "cursor-pointer border-ring bg-accent/60"
-              : "cursor-pointer border-border bg-card hover:border-foreground/30 hover:bg-accent/25"
+              ? "cursor-pointer border-primary bg-primary/10 shadow-[0_12px_36px_oklch(0.69_0.19_142/10%)]"
+              : "cursor-pointer border-primary/20 bg-gradient-to-b from-primary/[0.035] to-transparent hover:border-primary/50 hover:bg-primary/[0.055]"
         }`}
       >
         <input
@@ -134,8 +134,8 @@ export function FileUploadZone({
             e.target.value = "";
           }}
         />
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-foreground">
-          <FileUp className="h-5 w-5" />
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/10 bg-primary/[0.08] text-primary shadow-[0_8px_24px_oklch(0.69_0.19_142/8%)]">
+          <FileUp className="h-6 w-6" />
         </div>
         <p className="text-base font-semibold text-foreground">Drop PDF or Word files here</p>
         <p className="mt-1 text-sm text-muted-foreground">

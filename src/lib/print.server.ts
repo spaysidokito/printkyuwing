@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { getRequest } from "@tanstack/react-start/server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireAdmin } from "@/lib/admin-session.server";
-import { buildPrintQuote } from "@/lib/print-pricing";
+import { buildPrintOrderQuote } from "@/lib/print-pricing";
 import {
   classifyPrintType,
   INCOMING_STORAGE_PATH_REGEX,
@@ -37,6 +37,23 @@ const ACTIVE_STATUSES: readonly OrderStatus[] = ["waiting", "printing", "ready"]
 
 function cents(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function isMissingCopiesColumnError(error: { message?: string } | null): boolean {
+  return Boolean(
+    error?.message &&
+      /copies.*schema cache|column.*copies.*does not exist|Could not find the 'copies' column/i.test(error.message),
+  );
+}
+
+function resolveLegacyFileCopies<T extends { copies: number }>(
+  orderCopies: number,
+  files: T[],
+): T[] {
+  if (orderCopies > 1 && files.length > 0 && files.every((file) => file.copies === 1)) {
+    return files.map((file) => ({ ...file, copies: orderCopies }));
+  }
+  return files;
 }
 
 function getClientIp(): string {
@@ -172,9 +189,9 @@ export async function getPublicIntakeConfig(): Promise<PublicIntakeConfig> {
     return {
       backendConfigured: false,
       settings: {
-        shopName: "PrintQueue",
+        shopName: "SACLI Printing Assistant",
         queueOpen: true,
-        maxFileSizeBytes: 26214400,
+        maxFileSizeBytes: 209715200,
         colorThresholdPercent: 15,
       },
       rates: DEFAULT_RATES,
@@ -318,13 +335,17 @@ export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<
     );
   }
 
-  const totalPages = payload.files.reduce((sum, file) => sum + file.pages.length, 0);
+  const filesWithCopies = payload.files.map((file) => ({
+    ...file,
+    copies: file.copies ?? payload.copies ?? 1,
+  }));
+  const totalPages = filesWithCopies.reduce((sum, file) => sum + file.pages.length, 0);
   if (totalPages === 0 || totalPages > 1000) {
     throw new Error("Orders must contain between 1 and 1,000 pages total.");
   }
 
   const seenPaths = new Set<string>();
-  for (const file of payload.files) {
+  for (const file of filesWithCopies) {
     if (!INCOMING_STORAGE_PATH_REGEX.test(file.storagePath)) {
       throw new Error(`Invalid storage path for "${file.originalName}".`);
     }
@@ -349,7 +370,7 @@ export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<
   }
 
   // Recompute printType and unit prices authoritatively on the server.
-  const serverFiles = payload.files.map((file) => {
+  const serverFiles = filesWithCopies.map((file) => {
     const pages = file.pages.map((page): AnalyzedPage & { unitPriceSnapshot: number } => {
       const printType = classifyPrintType(page.colorPercent, settings.colorThresholdPercent);
       const unitPriceSnapshot = findUnitRate(rates, printType, page.paperSize);
@@ -366,8 +387,10 @@ export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<
     return { ...file, pages, needsReview };
   });
 
-  const allAnalyzedPages = serverFiles.flatMap((f) => f.pages);
-  const quote = buildPrintQuote(allAnalyzedPages, payload.copies, rates);
+  const quote = buildPrintOrderQuote(
+    serverFiles.map((file) => ({ pages: file.pages, copies: file.copies })),
+    rates,
+  );
 
   const { data: topQueue } = await supabaseAdmin
     .from("print_orders")
@@ -386,7 +409,7 @@ export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<
       student_id: payload.studentId?.trim() || null,
       section: payload.section?.trim() || null,
       contact: payload.contact?.trim() || null,
-      copies: payload.copies,
+      copies: 1,
       notes: payload.notes?.trim() ?? "",
       status: "waiting",
       is_paid: false,
@@ -402,19 +425,32 @@ export async function submitPrintOrder(rawPayload: SubmitOrderPayload): Promise<
 
   try {
     for (const file of serverFiles) {
-      const { data: fileRow, error: fileErr } = await supabaseAdmin
+      const fileInsert = {
+        order_id: orderRow.id,
+        original_name: file.originalName,
+        copies: file.copies,
+        storage_path: file.storagePath,
+        mime_type: file.mimeType,
+        file_size_bytes: file.fileSizeBytes,
+        page_count: file.pages.length,
+        needs_review: file.needsReview,
+      };
+      let { data: fileRow, error: fileErr } = await supabaseAdmin
         .from("print_order_files")
-        .insert({
-          order_id: orderRow.id,
-          original_name: file.originalName,
-          storage_path: file.storagePath,
-          mime_type: file.mimeType,
-          file_size_bytes: file.fileSizeBytes,
-          page_count: file.pages.length,
-          needs_review: file.needsReview,
-        })
+        .insert(fileInsert)
         .select("id")
         .single();
+
+      if (isMissingCopiesColumnError(fileErr)) {
+        const { copies: _copies, ...legacyFileInsert } = fileInsert;
+        const legacyInsert = await supabaseAdmin
+          .from("print_order_files")
+          .insert(legacyFileInsert)
+          .select("id")
+          .single();
+        fileRow = legacyInsert.data;
+        fileErr = legacyInsert.error;
+      }
 
       if (fileErr || !fileRow) {
         throw new Error(fileErr?.message || `Could not save file "${file.originalName}".`);
@@ -481,21 +517,33 @@ export async function getPublicOrderStatus(token: string): Promise<PublicOrderSt
     }
   }
 
-  const { data: fileRows, error: filesErr } = await supabaseAdmin
+  let { data: fileRows, error: filesErr } = await supabaseAdmin
     .from("print_order_files")
-    .select("id, original_name, page_count, needs_review")
+    .select("id, original_name, page_count, copies, needs_review")
     .eq("order_id", order.id)
     .order("created_at", { ascending: true });
 
+  if (isMissingCopiesColumnError(filesErr)) {
+    const legacyQuery = await supabaseAdmin
+      .from("print_order_files")
+      .select("id, original_name, page_count, needs_review")
+      .eq("order_id", order.id)
+      .order("created_at", { ascending: true });
+    fileRows = legacyQuery.data?.map((file) => ({ ...file, copies: 1 })) as typeof fileRows;
+    filesErr = legacyQuery.error;
+  }
+
   if (filesErr) throw new Error(filesErr.message);
 
-  const fileIds = (fileRows ?? []).map((f) => f.id);
+  const resolvedFileRows = resolveLegacyFileCopies(order.copies, fileRows ?? []);
+  const fileIds = resolvedFileRows.map((f) => f.id);
+  const fileCopiesById = new Map(resolvedFileRows.map((file) => [file.id, file.copies]));
   const breakdownMap = new Map<string, PublicOrderBreakdownItem>();
 
   if (fileIds.length > 0) {
     const { data: pageRows, error: pagesErr } = await supabaseAdmin
       .from("print_order_pages")
-      .select("print_type, paper_size, unit_price_snapshot")
+      .select("file_id, print_type, paper_size, unit_price_snapshot")
       .in("file_id", fileIds);
 
     if (pagesErr) throw new Error(pagesErr.message);
@@ -504,34 +552,35 @@ export async function getPublicOrderStatus(token: string): Promise<PublicOrderSt
       const unitPrice = Number(page.unit_price_snapshot);
       const key = `${page.print_type}:${page.paper_size}:${unitPrice}`;
       const existing = breakdownMap.get(key);
+      const pageCopies = fileCopiesById.get(page.file_id) ?? 1;
       if (existing) {
-        existing.pageCount += 1;
+        existing.pageCount += pageCopies;
         existing.lineTotal = cents(existing.pageCount * existing.unitPrice);
       } else {
         breakdownMap.set(key, {
           printType: page.print_type as PrintType,
           paperSize: page.paper_size as PaperSize,
-          pageCount: 1,
+          pageCount: pageCopies,
           unitPrice,
-          lineTotal: cents(unitPrice),
+          lineTotal: cents(pageCopies * unitPrice),
         });
       }
     }
   }
 
   return {
-    shopName: settingsRow?.shop_name ?? "PrintQueue",
+    shopName: settingsRow?.shop_name ?? "SACLI Printing Assistant",
     queueNumber: Number(order.queue_number),
     aheadCount,
     status: order.status as OrderStatus,
     isPaid: order.is_paid,
-    copies: order.copies,
     totalAmount: Number(order.total_amount),
     submittedAt: order.submitted_at,
     updatedAt: order.updated_at,
-    files: (fileRows ?? []).map((f) => ({
+    files: resolvedFileRows.map((f) => ({
       originalName: f.original_name,
       pageCount: f.page_count,
+      copies: f.copies,
       needsReview: f.needs_review,
     })),
     breakdown: [...breakdownMap.values()].sort((a, b) =>
@@ -573,6 +622,22 @@ export async function getAdminDashboardData(): Promise<{
 
     if (filesErr) throw new Error(filesErr.message);
 
+    const filesByOrderRows = new Map<string, typeof fileRows>();
+    for (const file of fileRows ?? []) {
+      const list = filesByOrderRows.get(file.order_id) ?? [];
+      list.push(file);
+      filesByOrderRows.set(file.order_id, list);
+    }
+
+    const orderCopiesById = new Map(orders.map((order) => [order.id, order.copies]));
+    const legacyCopiesByOrder = new Map<string, number>();
+    for (const [orderId, files] of filesByOrderRows) {
+      const orderCopies = orderCopiesById.get(orderId) ?? 1;
+      if (orderCopies > 1 && files.length > 0 && files.every((file) => (file.copies ?? 1) === 1)) {
+        legacyCopiesByOrder.set(orderId, orderCopies);
+      }
+    }
+
     const fileIds = (fileRows ?? []).map((f) => f.id);
     if (fileIds.length > 0) {
       const { data: pageRows, error: pagesErr } = await supabaseAdmin
@@ -605,6 +670,7 @@ export async function getAdminDashboardData(): Promise<{
         id: file.id,
         orderId: file.order_id,
         originalName: file.original_name,
+        copies: legacyCopiesByOrder.get(file.order_id) ?? file.copies ?? 1,
         storagePath: file.storage_path,
         mimeType: file.mime_type as StoredMimeType,
         fileSizeBytes: Number(file.file_size_bytes),
@@ -705,7 +771,7 @@ export async function reorderAdminQueue(input: {
 
 export async function updateAdminOrderDetails(input: {
   orderId: string;
-  copies: number;
+  fileCopies: Array<{ fileId: string; copies: number }>;
   notes: string;
   pageUpdates: Array<{ pageId: string; paperSize: PricedPaperSize; printType: PrintType }>;
 }): Promise<void> {
@@ -718,9 +784,16 @@ export async function updateAdminOrderDetails(input: {
   if (filesErr) throw new Error(filesErr.message);
 
   const fileIds = (fileRows ?? []).map((f) => f.id);
+  const copiesByFileId = new Map(input.fileCopies.map((item) => [item.fileId, item.copies]));
+  if (
+    copiesByFileId.size !== fileIds.length ||
+    fileIds.some((fileId) => !copiesByFileId.has(fileId))
+  ) {
+    throw new Error("Copy counts must be provided for every file in this order.");
+  }
   const updateMap = new Map(input.pageUpdates.map((u) => [u.pageId, u]));
 
-  let perCopySubtotal = 0;
+  let totalAmount = 0;
   if (fileIds.length > 0) {
     const { data: pageRows, error: pagesErr } = await supabaseAdmin
       .from("print_order_pages")
@@ -733,9 +806,13 @@ export async function updateAdminOrderDetails(input: {
 
     for (const page of pageRows ?? []) {
       const override = updateMap.get(page.id);
+      const fileCopies = copiesByFileId.get(page.file_id);
+      if (fileCopies === undefined) {
+        throw new Error("A page references a file outside this order.");
+      }
       if (override) {
         const unitPrice = findUnitRate(rates, override.printType, override.paperSize);
-        perCopySubtotal = cents(perCopySubtotal + unitPrice);
+        totalAmount = cents(totalAmount + unitPrice * fileCopies);
         const { error: updErr } = await supabaseAdmin
           .from("print_order_pages")
           .update({
@@ -747,14 +824,14 @@ export async function updateAdminOrderDetails(input: {
           .eq("id", page.id);
         if (updErr) throw new Error(updErr.message);
       } else {
-        perCopySubtotal = cents(perCopySubtotal + Number(page.unit_price_snapshot));
+        totalAmount = cents(totalAmount + Number(page.unit_price_snapshot) * fileCopies);
         if (page.paper_size === "unknown" || Number(page.confidence) < 0.7) {
           fileReviewState.set(page.file_id, true);
         }
       }
     }
 
-    await Promise.all(
+    const reviewUpdates = await Promise.all(
       [...fileReviewState.entries()].map(([fileId, needsReview]) =>
         supabaseAdmin
           .from("print_order_files")
@@ -762,13 +839,26 @@ export async function updateAdminOrderDetails(input: {
           .eq("id", fileId),
       ),
     );
+    const reviewUpdateError = reviewUpdates.find((result) => result.error)?.error;
+    if (reviewUpdateError) throw new Error(reviewUpdateError.message);
   }
 
-  const totalAmount = cents(perCopySubtotal * input.copies);
+  const copyUpdates = await Promise.all(
+    input.fileCopies.map(({ fileId, copies }) =>
+      supabaseAdmin
+        .from("print_order_files")
+        .update({ copies })
+        .eq("id", fileId)
+        .eq("order_id", input.orderId),
+    ),
+  );
+  const copyUpdateError = copyUpdates.find((result) => result.error)?.error;
+  if (copyUpdateError) throw new Error(copyUpdateError.message);
+
   const { error: orderErr } = await supabaseAdmin
     .from("print_orders")
     .update({
-      copies: input.copies,
+      copies: 1,
       notes: input.notes.trim(),
       total_amount: totalAmount,
       updated_at: new Date().toISOString(),
@@ -785,7 +875,7 @@ export async function getAdminFileDownloadUrl(
 
   const { data: file, error } = await supabaseAdmin
     .from("print_order_files")
-    .select("storage_path, original_name, deleted_at")
+    .select("order_id, storage_path, original_name, deleted_at")
     .eq("id", fileId)
     .maybeSingle();
 
@@ -799,6 +889,13 @@ export async function getAdminFileDownloadUrl(
   if (signErr || !signed?.signedUrl) {
     throw new Error(signErr?.message || "Could not generate a download link.");
   }
+
+  const { error: statusErr } = await supabaseAdmin
+    .from("print_orders")
+    .update({ status: "printing", updated_at: new Date().toISOString() })
+    .eq("id", file.order_id)
+    .eq("status", "waiting");
+  if (statusErr) throw new Error(statusErr.message);
 
   return { url: signed.signedUrl, fileName: file.original_name };
 }
@@ -836,7 +933,7 @@ export async function updateAdminSettings(settings: AdminPrintSettings): Promise
   const { error } = await supabaseAdmin
     .from("print_settings")
     .update({
-      shop_name: settings.shopName.trim() || "PrintQueue",
+      shop_name: settings.shopName.trim() || "SACLI Printing Assistant",
       queue_open: settings.queueOpen,
       max_file_size_bytes: settings.maxFileSizeBytes,
       color_threshold_percent: settings.colorThresholdPercent,

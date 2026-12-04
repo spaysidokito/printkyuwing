@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 360" role="img" aria-labelledby="title description">
+  <title id="title">SACLI printing banner illustration</title>
+  <desc id="description">Abstract green hills, sheets of paper, and a printing assistant icon.</desc>
+  <defs>
+    <linearGradient id="hill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#DDF5C5"/>
+      <stop offset="1" stop-color="#9CDD72"/>
+    </linearGradient>
+  </defs>
+  <circle cx="510" cy="82" r="54" fill="#FFFFFF" opacity=".12"/>
+  <circle cx="555" cy="310" r="112" fill="#FFFFFF" opacity=".07"/>
+  <path d="M0 278c91-55 176-65 254-13 82 55 169 58 366-8v103H0v-82Z" fill="url(#hill)" opacity=".96"/>
+  <path d="M0 322c112-43 205-42 286 1 100 54 210 31 334-21v58H0v-38Z" fill="#3E9F25" opacity=".28"/>
+  <g transform="translate(330 84)">
+    <ellipse cx="137" cy="213" rx="118" ry="18" fill="#2D8422" opacity=".16"/>
+    <rect x="45" y="42" width="184" height="152" rx="20" fill="#F8FBEF" opacity=".98"/>
+    <path d="M45 42h184v34H45z" fill="#FFFFFF"/>
+    <rect x="67" y="92" width="140" height="12" rx="6" fill="#CBE8B5"/>
+    <rect x="67" y="116" width="106" height="8" rx="4" fill="#E1EED7"/>
+    <rect x="67" y="136" width="122" height="8" rx="4" fill="#E1EED7"/>
+    <rect x="67" y="156" width="82" height="8" rx="4" fill="#E1EED7"/>
+    <g transform="translate(88 158)">
+      <rect width="98" height="70" rx="18" fill="#66C72B"/>
+      <path d="M19 33c0-8 6-14 14-14h32c8 0 14 6 14 14v25H19V33Z" fill="#FFFFFF"/>
+      <path d="M29 18V7h27l10 10v7H29v-6Z" fill="#F7FBF4"/>
+      <path d="M56 7v10h10L56 7Z" fill="#A8E77D"/>
+      <rect x="29" y="39" width="40" height="15" rx="3" fill="#24354A"/>
+      <rect x="38" y="44" width="22" height="3" rx="1.5" fill="#FFFFFF"/>
+    </g>
+  </g>
+  <g fill="#FFFFFF" opacity=".72">
+    <circle cx="79" cy="164" r="7"/>
+    <circle cx="116" cy="118" r="5"/>
+    <circle cx="172" cy="180" r="9"/>
+  </g>
+</svg>

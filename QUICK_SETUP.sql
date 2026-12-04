@@ -92,7 +92,7 @@
     id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     shop_name text NOT NULL DEFAULT 'PrintQueue',
     queue_open boolean NOT NULL DEFAULT true,
-    max_file_size_bytes bigint NOT NULL DEFAULT 26214400 CHECK (max_file_size_bytes BETWEEN 1048576 AND 26214400),
+    max_file_size_bytes bigint NOT NULL DEFAULT 209715200 CHECK (max_file_size_bytes BETWEEN 1048576 AND 209715200),
     color_threshold_percent numeric(5,2) NOT NULL DEFAULT 15 CHECK (color_threshold_percent BETWEEN 0.1 AND 100),
     file_retention_days integer NOT NULL DEFAULT 30 CHECK (file_retention_days BETWEEN 1 AND 365),
     updated_at timestamptz NOT NULL DEFAULT now()
@@ -133,12 +133,12 @@ VALUES (
   'printqueue-files',
   'printqueue-files',
   false,
-  26214400,
+  209715200,
   ARRAY['application/pdf', 'image/jpeg', 'image/png']
 )
 ON CONFLICT (id) DO UPDATE SET
   public = false,
-  file_size_limit = 26214400,
+  file_size_limit = 209715200,
   allowed_mime_types = ARRAY['application/pdf', 'image/jpeg', 'image/png'];
 
 -- Step 11: Setup storage policies

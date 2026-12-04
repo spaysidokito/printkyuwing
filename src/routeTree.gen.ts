@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as DisplayRouteImport } from './routes/display'
 import { Route as StatusTokenRouteImport } from './routes/status.$token'
 import { Route as ApiPublicCleanupRouteImport } from './routes/api/public/cleanup'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DisplayRoute = DisplayRouteImport.update({
+  id: '/display',
+  path: '/display',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatusTokenRoute = StatusTokenRouteImport.update({
@@ -38,12 +44,14 @@ const ApiPublicCleanupRoute = ApiPublicCleanupRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/display': typeof DisplayRoute
   '/status/$token': typeof StatusTokenRoute
   '/api/public/cleanup': typeof ApiPublicCleanupRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/display': typeof DisplayRoute
   '/status/$token': typeof StatusTokenRoute
   '/api/public/cleanup': typeof ApiPublicCleanupRoute
 }
@@ -51,20 +59,29 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/display': typeof DisplayRoute
   '/status/$token': typeof StatusTokenRoute
   '/api/public/cleanup': typeof ApiPublicCleanupRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/status/$token' | '/api/public/cleanup'
+  fullPaths:
+    '/' | '/admin' | '/display' | '/status/$token' | '/api/public/cleanup'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/status/$token' | '/api/public/cleanup'
-  id: '__root__' | '/' | '/admin' | '/status/$token' | '/api/public/cleanup'
+  to: '/' | '/admin' | '/display' | '/status/$token' | '/api/public/cleanup'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/display'
+    | '/status/$token'
+    | '/api/public/cleanup'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  DisplayRoute: typeof DisplayRoute
   StatusTokenRoute: typeof StatusTokenRoute
   ApiPublicCleanupRoute: typeof ApiPublicCleanupRoute
 }
@@ -83,6 +100,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/display': {
+      id: '/display'
+      path: '/display'
+      fullPath: '/display'
+      preLoaderRoute: typeof DisplayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/status/$token': {
@@ -105,6 +129,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  DisplayRoute: DisplayRoute,
   StatusTokenRoute: StatusTokenRoute,
   ApiPublicCleanupRoute: ApiPublicCleanupRoute,
 }

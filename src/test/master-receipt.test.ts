@@ -24,6 +24,7 @@ const order: AdminOrder = {
       id: "file-1",
       orderId: "order-1",
       originalName: "document.pdf",
+      copies: 2,
       storagePath: "orders/document.pdf",
       mimeType: "application/pdf",
       fileSizeBytes: 100,

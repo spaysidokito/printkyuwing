@@ -37,16 +37,16 @@ export function ReceiptBody({ order, shopName }: { order: AdminOrder; shopName: 
       const key = `${page.printType}:${page.paperSize}:${page.unitPriceSnapshot}`;
       const existing = grouped.get(key);
       if (existing) {
-        existing.count += 1;
+        existing.count += file.copies;
         existing.total =
           Math.round((existing.count * existing.unitPrice + Number.EPSILON) * 100) / 100;
       } else {
         grouped.set(key, {
           printType: page.printType,
           paperSize: page.paperSize,
-          count: 1,
+          count: file.copies,
           unitPrice: page.unitPriceSnapshot,
-          total: page.unitPriceSnapshot,
+          total: Math.round((file.copies * page.unitPriceSnapshot + Number.EPSILON) * 100) / 100,
         });
       }
     }
@@ -82,6 +82,17 @@ export function ReceiptBody({ order, shopName }: { order: AdminOrder; shopName: 
 
       <Separator />
 
+      <div className="space-y-1">
+        {order.files.map((file) => (
+          <div key={file.id} className="flex justify-between gap-2">
+            <span className="truncate">{file.originalName}</span>
+            <span className="shrink-0">× {file.copies}</span>
+          </div>
+        ))}
+      </div>
+
+      <Separator />
+
       <div className="space-y-1.5">
         {[...grouped.values()].map((line) => (
           <div
@@ -95,10 +106,6 @@ export function ReceiptBody({ order, shopName }: { order: AdminOrder; shopName: 
             <span className="tabular-nums">{formatCurrency(line.total)}</span>
           </div>
         ))}
-        <div className="flex justify-between text-muted-foreground">
-          <span>Copies</span>
-          <span>× {order.copies}</span>
-        </div>
       </div>
 
       <Separator />

@@ -82,7 +82,15 @@ export const updateAdminOrderDetailsFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
       orderId: z.string().uuid(),
-      copies: z.number().int().min(1).max(999),
+      fileCopies: z
+        .array(
+          z.object({
+            fileId: z.string().uuid(),
+            copies: z.number().int().min(1).max(999),
+          }),
+        )
+        .min(1)
+        .max(20),
       notes: z.string().max(500),
       pageUpdates: z
         .array(
@@ -133,7 +141,7 @@ export const updateAdminSettingsFn = createServerFn({ method: "POST" })
     z.object({
       shopName: z.string().trim().min(1).max(80),
       queueOpen: z.boolean(),
-      maxFileSizeBytes: z.number().int().min(1048576).max(26214400),
+      maxFileSizeBytes: z.number().int().min(1048576).max(209715200),
       colorThresholdPercent: z.number().min(0.1).max(100),
       fileRetentionDays: z.number().int().min(1).max(365),
     }),

@@ -51,7 +51,10 @@ export const Route = createFileRoute("/status/$token")({
     }
   },
   head: () => ({
-    meta: [{ title: "PrintQueue — Order Status" }, { name: "robots", content: "noindex" }],
+    meta: [
+      { title: "SACLI Printing Assistant — Order Status" },
+      { name: "robots", content: "noindex" },
+    ],
   }),
   component: PublicOrderStatusPage,
 });
@@ -143,6 +146,7 @@ function PublicOrderStatusPage() {
               to="/"
               className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
             >
+              <img src="/assets/sacli-logo.svg" alt="" className="h-8 w-8 rounded-lg" />
               <ArrowLeft className="h-4 w-4" />
               {order.shopName}
             </Link>
@@ -268,8 +272,8 @@ function PublicOrderStatusPage() {
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Order Summary</CardTitle>
               <CardDescription>
-                Submitted {new Date(order.submittedAt).toLocaleString()} · {order.copies}{" "}
-                {order.copies === 1 ? "copy" : "copies"}
+                Submitted {new Date(order.submittedAt).toLocaleString()} · {order.files.length}{" "}
+                {order.files.length === 1 ? "file" : "files"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -286,7 +290,8 @@ function PublicOrderStatusPage() {
                       </span>
                     </div>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {file.pageCount} {file.pageCount === 1 ? "page" : "pages"}
+                      {file.pageCount} {file.pageCount === 1 ? "page" : "pages"} · {file.copies}{" "}
+                      {file.copies === 1 ? "copy" : "copies"}
                     </span>
                   </div>
                 ))}
@@ -316,9 +321,7 @@ function PublicOrderStatusPage() {
               <Separator />
 
               <div className="flex items-center justify-between text-base font-bold text-foreground">
-                <span>
-                  Total ({order.copies} {order.copies === 1 ? "copy" : "copies"})
-                </span>
+                <span>Order Total</span>
                 <span className="text-lg tabular-nums">{formatCurrency(order.totalAmount)}</span>
               </div>
 
@@ -395,7 +398,9 @@ function PublicOrderStatusPage() {
                       className="mb-1 flex justify-between text-xs"
                     >
                       <span className="truncate">{file.originalName}</span>
-                      <span className="ml-2 shrink-0 text-muted-foreground">{file.pageCount}p</span>
+                      <span className="ml-2 shrink-0 text-muted-foreground">
+                        {file.pageCount}p × {file.copies}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -414,7 +419,7 @@ function PublicOrderStatusPage() {
                     </div>
                   ))}
                   <div className="mt-2 flex justify-between border-t border-border pt-2 text-sm font-bold">
-                    <span>TOTAL ({order.copies}x)</span>
+                    <span>TOTAL</span>
                     <span>{formatCurrency(order.totalAmount)}</span>
                   </div>
                 </div>

@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Calculator,
   History,
   Loader2,
   LogOut,
+  MonitorPlay,
   PauseCircle,
-  Printer,
   QrCode,
   RefreshCw,
   Settings,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminHistoryTab } from "@/components/admin/AdminHistoryTab";
+import { AdminCalculatorTab } from "@/components/admin/AdminCalculatorTab";
 import { AdminPricesSettingsTab } from "@/components/admin/AdminPricesSettingsTab";
 import { AdminQrTab } from "@/components/admin/AdminQrTab";
 import { AdminQueueTab } from "@/components/admin/AdminQueueTab";
@@ -36,7 +38,10 @@ import type { AdminOrder, AdminSessionStatus } from "@/lib/print-types";
 export const Route = createFileRoute("/admin")({
   loader: () => getAdminSessionStatusFn(),
   head: () => ({
-    meta: [{ title: "PrintQueue — Staff Admin" }, { name: "robots", content: "noindex" }],
+    meta: [
+      { title: "SACLI Printing Assistant — Staff Admin" },
+      { name: "robots", content: "noindex" },
+    ],
   }),
   component: AdminWorkspacePage,
 });
@@ -126,16 +131,17 @@ function AdminWorkspacePage() {
 
       <div className={`min-h-screen bg-background ${receiptOrder ? "print:hidden" : ""}`}>
         <header className="no-print border-b border-border bg-card/85 backdrop-blur-xs">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <Printer className="h-4 w-4" />
-              </div>
+              <img src="/assets/sacli-logo.svg" alt="" className="h-9 w-9 rounded-xl" />
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-base font-bold text-foreground sm:text-lg">
-                    {dashboard?.settings.shopName ?? "PrintQueue"} Admin
+                    SACLI Printing Assistant
                   </h1>
+                  <Badge variant="secondary" className="rounded-full px-2 py-0 text-[10px]">
+                    Admin
+                  </Badge>
                   {dashboard && !dashboard.settings.queueOpen && (
                     <Badge
                       variant="outline"
@@ -147,13 +153,19 @@ function AdminWorkspacePage() {
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Queue operations, pricing &amp; daily summary
+                  Queue operations, pricing calculator &amp; daily summary
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="outline" size="sm" className="rounded-full">
+                <Link to="/display">
+                  <MonitorPlay className="mr-1.5 h-3.5 w-3.5" />
+                  Display
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" size="sm" className="rounded-full">
                 <Link to="/">
                   <ArrowLeft className="mr-1.5 h-4 w-4" />
                   Student View
@@ -163,6 +175,7 @@ function AdminWorkspacePage() {
                 type="button"
                 variant="outline"
                 size="sm"
+                className="rounded-full"
                 onClick={() => void refetchDashboard()}
                 disabled={isFetching}
               >
@@ -173,6 +186,7 @@ function AdminWorkspacePage() {
                 type="button"
                 variant="outline"
                 size="sm"
+                className="rounded-full"
                 onClick={() => void handleSignOut()}
               >
                 <LogOut className="mr-1.5 h-3.5 w-3.5" />
@@ -182,7 +196,7 @@ function AdminWorkspacePage() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
           {isLoading ? (
             <div className="flex items-center justify-center py-20 text-sm text-muted-foreground">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -193,9 +207,38 @@ function AdminWorkspacePage() {
               {error instanceof Error ? error.message : "Could not load admin dashboard."}
             </div>
           ) : (
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-              <TabsList className="no-print flex h-auto flex-wrap justify-start gap-1">
-                <TabsTrigger value="queue" className="gap-1.5">
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+              <section className="relative isolate overflow-hidden rounded-[1.5rem] bg-primary px-5 py-5 text-primary-foreground shadow-[0_14px_40px_oklch(0.69_0.19_142/14%)] sm:px-7 sm:py-6">
+                <img
+                  src="/assets/sacli-banner.svg"
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 z-0 hidden h-full w-[48%] object-cover object-right opacity-90 md:block"
+                />
+                <div className="absolute -right-10 -top-20 z-0 h-48 w-48 rounded-full border-[24px] border-white/10" />
+                <div className="relative z-10 max-w-[62%] sm:max-w-[58%]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/75">
+                    SACLI print desk
+                  </p>
+                  <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    Everything in one place.
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-5 text-white/80">
+                    Keep orders moving, review activity, and manage your print shop.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <span className="rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-medium text-white">
+                      {activeCount} active {activeCount === 1 ? "order" : "orders"}
+                    </span>
+                    <span className="rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-medium text-white">
+                      {dashboard.settings.queueOpen ? "Accepting orders" : "Queue paused"}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <TabsList className="no-print flex h-auto w-full flex-wrap justify-start gap-1 rounded-xl bg-card p-1.5 shadow-sm">
+                <TabsTrigger value="queue" className="gap-1.5 rounded-lg">
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   Queue
                   {activeCount > 0 && (
@@ -207,15 +250,19 @@ function AdminWorkspacePage() {
                     </Badge>
                   )}
                 </TabsTrigger>
-                <TabsTrigger value="history" className="gap-1.5">
+                <TabsTrigger value="history" className="gap-1.5 rounded-lg">
                   <History className="h-3.5 w-3.5" />
                   History
                 </TabsTrigger>
-                <TabsTrigger value="settings" className="gap-1.5">
+                <TabsTrigger value="calculator" className="gap-1.5 rounded-lg">
+                  <Calculator className="h-3.5 w-3.5" />
+                  Calculator
+                </TabsTrigger>
+                <TabsTrigger value="settings" className="gap-1.5 rounded-lg">
                   <Settings className="h-3.5 w-3.5" />
                   Prices &amp; Settings
                 </TabsTrigger>
-                <TabsTrigger value="qr" className="gap-1.5">
+                <TabsTrigger value="qr" className="gap-1.5 rounded-lg">
                   <QrCode className="h-3.5 w-3.5" />
                   QR Poster
                 </TabsTrigger>
@@ -239,6 +286,10 @@ function AdminWorkspacePage() {
                   onTogglePayment={handleTogglePayment}
                   onResetData={handleResetPrintData}
                 />
+              </TabsContent>
+
+              <TabsContent value="calculator">
+                <AdminCalculatorTab />
               </TabsContent>
 
               <TabsContent value="settings">

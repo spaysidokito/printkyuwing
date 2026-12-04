@@ -84,12 +84,12 @@ export function buildMasterReceiptData(orders: AdminOrder[]): MasterReceiptData 
         const key = `${page.paperSize}:${page.printType}:${page.unitPriceSnapshot}`;
         const group = groups.get(key);
         if (group) {
-          group.quantity += order.copies;
+          group.quantity += file.copies;
         } else {
           groups.set(key, {
             paperSize: page.paperSize,
             printType: page.printType,
-            quantity: order.copies,
+            quantity: file.copies,
             ratePerPage: page.unitPriceSnapshot,
           });
         }

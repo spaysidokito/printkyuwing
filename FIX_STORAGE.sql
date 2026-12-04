@@ -3,6 +3,39 @@
 -- Run this if you get "The related resource does not exist" error
 -- ============================================
 
+-- Raise the existing database setting limit to 200 MB
+DO $$
+DECLARE constraint_record record;
+BEGIN
+  FOR constraint_record IN
+    SELECT constraint_name.conname
+    FROM pg_constraint constraint_name
+    JOIN pg_attribute column_name
+      ON column_name.attrelid = constraint_name.conrelid
+     AND column_name.attname = 'max_file_size_bytes'
+     AND column_name.attnum = ANY (constraint_name.conkey)
+    WHERE constraint_name.conrelid = 'public.print_settings'::regclass
+      AND constraint_name.contype = 'c'
+  LOOP
+    EXECUTE format(
+      'ALTER TABLE public.print_settings DROP CONSTRAINT %I',
+      constraint_record.conname
+    );
+  END LOOP;
+END
+$$;
+
+ALTER TABLE public.print_settings
+  ADD CONSTRAINT print_settings_max_file_size_bytes_check
+  CHECK (max_file_size_bytes BETWEEN 1048576 AND 209715200);
+
+ALTER TABLE public.print_settings
+  ALTER COLUMN max_file_size_bytes SET DEFAULT 209715200;
+
+UPDATE public.print_settings
+SET max_file_size_bytes = 209715200
+WHERE id = 1;
+
 -- Option 1: If you created bucket as 'print-files', rename it
 UPDATE storage.buckets 
 SET id = 'printqueue-files', name = 'printqueue-files'
@@ -14,12 +47,12 @@ VALUES (
   'printqueue-files',
   'printqueue-files',
   false,
-  26214400,
+  209715200,
   ARRAY['application/pdf', 'image/jpeg', 'image/png']
 )
 ON CONFLICT (id) DO UPDATE SET
   public = false,
-  file_size_limit = 26214400,
+  file_size_limit = 209715200,
   allowed_mime_types = ARRAY['application/pdf', 'image/jpeg', 'image/png'];
 
 -- Drop old policies

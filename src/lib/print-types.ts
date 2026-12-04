@@ -88,6 +88,7 @@ export interface SubmitOrderFilePayload {
   originalName: string;
   mimeType: UploadMimeType;
   fileSizeBytes: number;
+  copies?: number | undefined;
   pages: AnalyzedPage[];
 }
 
@@ -96,7 +97,7 @@ export interface SubmitOrderPayload {
   studentId?: string | undefined;
   section?: string | undefined;
   contact?: string | undefined;
-  copies: number;
+  copies?: number | undefined;
   notes?: string | undefined;
   files: SubmitOrderFilePayload[];
 }
@@ -118,6 +119,7 @@ export interface PublicOrderBreakdownItem {
 export interface PublicOrderFileSummary {
   originalName: string;
   pageCount: number;
+  copies: number;
   needsReview: boolean;
 }
 
@@ -127,7 +129,6 @@ export interface PublicOrderStatus {
   aheadCount: number;
   status: OrderStatus;
   isPaid: boolean;
-  copies: number;
   totalAmount: number;
   submittedAt: string;
   updatedAt: string;
@@ -150,6 +151,7 @@ export interface AdminOrderFile {
   id: string;
   orderId: string;
   originalName: string;
+  copies: number;
   storagePath: string;
   mimeType: StoredMimeType;
   fileSizeBytes: number;
@@ -254,7 +256,7 @@ export const submitOrderSchema = z
     studentId: z.string().trim().max(60).optional(),
     section: z.string().trim().max(80).optional(),
     contact: z.string().trim().max(120).optional(),
-    copies: z.number().int().min(1).max(999),
+    copies: z.number().int().min(1).max(999).optional(),
     notes: z.string().trim().max(500).optional(),
     files: z
       .array(
@@ -265,6 +267,7 @@ export const submitOrderSchema = z
           originalName: z.string().trim().min(1).max(255),
           mimeType: supportedMimeSchema,
           fileSizeBytes: z.number().int().positive(),
+          copies: z.number().int().min(1).max(999).optional(),
           pages: z.array(analyzedPageSchema).min(1).max(500),
         }),
       )

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, Save, Trash2 } from "lucide-react";
+import { CircleDollarSign, Loader2, Save, Store, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -96,8 +96,8 @@ export function AdminPricesSettingsTab({
     const threshold = Number.parseFloat(colorThreshold);
     const retention = Number.parseInt(retentionDays, 10);
 
-    if (Number.isNaN(mb) || mb < 1 || mb > 25) {
-      toast.error("Max file size must be between 1 and 25 MB.");
+    if (Number.isNaN(mb) || mb < 1 || mb > 200) {
+      toast.error("Max file size must be between 1 and 200 MB.");
       return;
     }
     if (Number.isNaN(threshold) || threshold < 0.1 || threshold > 100) {
@@ -113,7 +113,7 @@ export function AdminPricesSettingsTab({
       setSavingSettings(true);
       await updateAdminSettingsFn({
         data: {
-          shopName: shopName.trim() || "PrintQueue",
+          shopName: shopName.trim() || "SACLI Printing Assistant",
           queueOpen,
           maxFileSizeBytes: mb * 1024 * 1024,
           colorThresholdPercent: threshold,
@@ -145,10 +145,15 @@ export function AdminPricesSettingsTab({
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card className="border-border shadow-2xs">
-        <CardHeader>
-          <CardTitle className="text-base">Per-Page Pricing (₱)</CardTitle>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
+        <CardHeader className="border-b border-border/60 pb-4">
+          <CardTitle className="flex items-center gap-2.5 text-base">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <CircleDollarSign className="h-4 w-4" />
+            </span>
+            Per-Page Pricing (₱)
+          </CardTitle>
           <CardDescription>
             Changes apply immediately to new estimates and admin order recalculations. Existing
             submitted orders keep their locked snapshot unless edited.
@@ -196,7 +201,12 @@ export function AdminPricesSettingsTab({
             </table>
           </div>
 
-          <Button type="button" onClick={handleSaveRates} disabled={savingRates}>
+          <Button
+            type="button"
+            className="rounded-full"
+            onClick={handleSaveRates}
+            disabled={savingRates}
+          >
             {savingRates ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
@@ -207,15 +217,20 @@ export function AdminPricesSettingsTab({
         </CardContent>
       </Card>
 
-      <Card className="border-border shadow-2xs">
-        <CardHeader>
-          <CardTitle className="text-base">Shop &amp; Queue Controls</CardTitle>
+      <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
+        <CardHeader className="border-b border-border/60 pb-4">
+          <CardTitle className="flex items-center gap-2.5 text-base">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Store className="h-4 w-4" />
+            </span>
+            Shop &amp; Queue Controls
+          </CardTitle>
           <CardDescription>
             Pause new intake anytime, adjust upload/color thresholds, or run file retention cleanup.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between rounded-lg border border-border px-3.5 py-3">
+          <div className="flex items-center justify-between rounded-xl border border-primary/15 bg-primary/[0.04] px-3.5 py-3">
             <div>
               <p className="text-sm font-medium text-foreground">Accepting New Orders</p>
               <p className="text-xs text-muted-foreground">
@@ -246,7 +261,7 @@ export function AdminPricesSettingsTab({
                 id="max-file-mb"
                 type="number"
                 min={1}
-                max={25}
+                max={200}
                 value={maxFileMb}
                 onChange={(e) => setMaxFileMb(e.target.value)}
               />
@@ -277,7 +292,12 @@ export function AdminPricesSettingsTab({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <Button type="button" onClick={handleSaveSettings} disabled={savingSettings}>
+            <Button
+              type="button"
+              className="rounded-full"
+              onClick={handleSaveSettings}
+              disabled={savingSettings}
+            >
               {savingSettings ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
@@ -289,6 +309,7 @@ export function AdminPricesSettingsTab({
             <Button
               type="button"
               variant="outline"
+              className="rounded-full"
               onClick={handleRunCleanup}
               disabled={cleaningUp}
             >

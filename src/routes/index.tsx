@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, Loader2, PauseCircle, Printer, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  PauseCircle,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AnalyzedFileList, type QueuedClientFile } from "@/components/print/AnalyzedFileList";
 import { FileUploadZone } from "@/components/print/FileUploadZone";
@@ -80,11 +87,11 @@ export const Route = createFileRoute("/")({
   loader: () => getPublicIntakeConfigFn(),
   head: () => ({
     meta: [
-      { title: "PrintQueue — Submit Print Order" },
+      { title: "SACLI Printing Assistant — Submit Print Order" },
       {
         name: "description",
         content:
-          "Upload PDF or Word documents, get an instant page-by-page estimate, and join the campus print queue.",
+          "Upload PDF or Word documents, get an instant page-by-page estimate, and join the SACLI print queue.",
       },
     ],
   }),
@@ -103,7 +110,6 @@ function StudentIntakePage() {
   });
 
   const [files, setFiles] = useState<QueuedClientFile[]>([]);
-  const [copies, setCopies] = useState(1);
   const [studentName, setStudentName] = useState("");
   const [studentId, setStudentId] = useState("");
   const [section, setSection] = useState("");
@@ -199,6 +205,7 @@ function StudentIntakePage() {
       progressTotal: 0,
       processingMessage: mimeType === "application/pdf" ? undefined : "Converting Word document…",
       pages: [],
+      copies: 1,
       needsReview: false,
     }));
 
@@ -215,6 +222,10 @@ function StudentIntakePage() {
 
   const handleRemoveFile = (localId: string) => {
     setFiles((prev) => prev.filter((item) => item.localId !== localId));
+  };
+
+  const handleCopiesChange = (localId: string, copies: number) => {
+    setFiles((prev) => prev.map((item) => (item.localId === localId ? { ...item, copies } : item)));
   };
 
   const handleRetryFile = (localId: string) => {
@@ -247,7 +258,6 @@ function StudentIntakePage() {
   const isAnalyzing = files.some((f) => f.status === "analyzing");
   const hasErrors = files.some((f) => f.status === "error");
   const readyFiles = useMemo(() => files.filter((f) => f.status === "ready"), [files]);
-  const allAnalyzedPages = useMemo(() => readyFiles.flatMap((f) => f.pages), [readyFiles]);
   const hasIdentity = studentName.trim().length > 0 || studentId.trim().length > 0;
   const isSubmitting = submitPhase !== "idle";
   const canSubmit =
@@ -306,13 +316,13 @@ function StudentIntakePage() {
           ...(studentId.trim() ? { studentId: studentId.trim() } : {}),
           ...(section.trim() ? { section: section.trim() } : {}),
           ...(contact.trim() ? { contact: contact.trim() } : {}),
-          copies,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           files: readyFiles.map((item, idx) => ({
             storagePath: tickets[idx]!.path,
             originalName: item.file.name,
             mimeType: item.mimeType,
             fileSizeBytes: item.file.size,
+            copies: item.copies,
             pages: item.pages,
           })),
         },
@@ -343,18 +353,20 @@ function StudentIntakePage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b border-border bg-card/85 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b border-primary/20 bg-primary text-primary-foreground shadow-[0_8px_30px_oklch(0.69_0.19_142/12%)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
-              <Printer className="h-4 w-4" />
-            </div>
+            <img
+              src="/assets/sacli-logo.svg"
+              alt=""
+              className="h-10 w-10 rounded-[0.9rem] shadow-sm"
+            />
             <div>
-              <h1 className="text-base font-bold leading-tight text-foreground sm:text-lg">
-                {config.settings.shopName}
+              <h1 className="text-sm font-bold leading-tight tracking-tight sm:text-base">
+                SACLI Printing Assistant
               </h1>
-              <p className="text-xs text-muted-foreground">Instant quote &amp; queue ticket</p>
+              <p className="mt-0.5 text-[11px] font-medium text-white/75">Smart print orders</p>
             </div>
           </div>
 
@@ -362,7 +374,7 @@ function StudentIntakePage() {
             {config.settings.queueOpen ? (
               <Badge
                 variant="outline"
-                className="border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                className="rounded-full border-white/30 bg-white/15 px-2.5 text-white"
               >
                 <CheckCircle2 className="mr-1 h-3 w-3" />
                 Open · {config.activeQueueCount} active
@@ -370,7 +382,7 @@ function StudentIntakePage() {
             ) : (
               <Badge
                 variant="outline"
-                className="border-amber-500/40 bg-amber-500/10 text-amber-800"
+                className="rounded-full border-white/30 bg-white/15 text-white"
               >
                 <PauseCircle className="mr-1 h-3 w-3" />
                 Queue Paused
@@ -378,7 +390,9 @@ function StudentIntakePage() {
             )}
             <Link
               to="/admin"
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title="Staff admin"
+              aria-label="Staff admin"
+              className="hidden rounded-full px-2 py-1.5 text-[10px] font-medium text-white/50 transition-colors hover:bg-white/10 hover:text-white/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70 sm:inline-flex"
             >
               Staff
             </Link>
@@ -386,9 +400,33 @@ function StudentIntakePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 pb-10 pt-7 sm:px-6 sm:pb-14 sm:pt-10">
+        <section className="relative overflow-hidden rounded-[1.75rem] border border-primary/15 bg-primary px-5 py-7 text-primary-foreground shadow-[0_18px_60px_oklch(0.69_0.19_142/12%)] sm:px-8 sm:py-9">
+          <div className="absolute -bottom-16 -right-10 h-44 w-44 rounded-full bg-white/10" />
+          <div className="absolute -bottom-20 right-24 h-36 w-36 rounded-full border-[18px] border-white/10" />
+          <img
+            src="/assets/sacli-banner.svg"
+            alt=""
+            className="pointer-events-none absolute bottom-0 right-0 hidden h-[92%] w-[48%] object-contain object-bottom opacity-90 md:block"
+          />
+          <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <div className="max-w-2xl">
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white">
+                <Sparkles className="h-3.5 w-3.5" />
+                Fast, automatic, and accurate
+              </div>
+              <h2 className="text-3xl font-bold leading-[1.08] tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
+                Your print job, ready for the queue.
+              </h2>
+              <p className="mt-3 max-w-xl text-sm leading-6 text-white/80 sm:text-base">
+                Upload your documents and get a clear price estimate before submitting.
+              </p>
+            </div>
+          </div>
+        </section>
+
         {recentOrder && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/15 bg-primary/[0.04] px-4 py-3.5 text-sm">
             <div className="text-foreground">
               Have a recent ticket? View live status for{" "}
               <span className="font-semibold">Queue #{recentOrder.queueNumber}</span>.
@@ -426,12 +464,15 @@ function StudentIntakePage() {
           </Alert>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[1.25fr_0.95fr]">
+        <div className="grid gap-5 lg:grid-cols-[1.35fr_0.85fr] lg:items-start">
           <div className="space-y-4">
-            <Card className="border-border shadow-xs">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">1. Upload your files</CardTitle>
-                <CardDescription>
+            <Card className="overflow-hidden rounded-[1.35rem] border-border/80 shadow-[0_12px_36px_oklch(0.28_0.03_245/7%)]">
+              <CardHeader className="border-b border-border/60 pb-4">
+                <div className="mb-1 flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+                  1
+                </div>
+                <CardTitle className="text-lg">Upload your files</CardTitle>
+                <CardDescription className="leading-5">
                   Each page is scanned in your browser for paper size and ink coverage before
                   uploading.
                 </CardDescription>
@@ -446,6 +487,7 @@ function StudentIntakePage() {
                   items={files}
                   rates={config.rates}
                   disabled={isSubmitting}
+                  onCopiesChange={handleCopiesChange}
                   onRemove={handleRemoveFile}
                   onRetry={handleRetryFile}
                 />
@@ -458,20 +500,18 @@ function StudentIntakePage() {
             />
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <PriceSummaryCard
-              pages={allAnalyzedPages}
-              copies={copies}
-              rates={config.rates}
-              isAnalyzing={isAnalyzing}
-              disabled={isSubmitting}
-              onCopiesChange={setCopies}
-            />
+          <form onSubmit={handleSubmit} className="space-y-4 lg:sticky lg:top-24">
+            <div className="rounded-[1.35rem] [&_[data-slot=card]]:rounded-[1.35rem]">
+              <PriceSummaryCard files={readyFiles} rates={config.rates} isAnalyzing={isAnalyzing} />
+            </div>
 
-            <Card className="border-border shadow-xs">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">2. Your details</CardTitle>
-                <CardDescription>
+            <Card className="rounded-[1.35rem] border-border/80 shadow-[0_12px_36px_oklch(0.28_0.03_245/7%)]">
+              <CardHeader className="border-b border-border/60 pb-4">
+                <div className="mb-1 flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+                  2
+                </div>
+                <CardTitle className="text-lg">Your details</CardTitle>
+                <CardDescription className="leading-5">
                   Enter at least your <strong>name</strong> or <strong>student ID</strong> so staff
                   can call your order.
                 </CardDescription>
@@ -549,7 +589,12 @@ function StudentIntakePage() {
                   />
                 </div>
 
-                <Button type="submit" size="lg" className="w-full" disabled={!canSubmit}>
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="h-11 w-full rounded-full text-sm font-bold shadow-[0_10px_28px_oklch(0.69_0.19_142/18%)]"
+                  disabled={!canSubmit}
+                >
                   {isSubmitting ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />

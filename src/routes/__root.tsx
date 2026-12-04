@@ -82,14 +82,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "PrintQueue — School Print Shop Queue" },
+      { title: "SACLI Printing Assistant — School Print Shop Queue" },
       {
         name: "description",
         content:
-          "Upload PDF or Word documents, preview automatic page & color pricing, and track your print queue live.",
+          "Upload PDF or Word documents, preview automatic page & color pricing, and track your SACLI print queue live.",
       },
-      { name: "author", content: "PrintQueue" },
-      { property: "og:title", content: "PrintQueue — School Print Shop Queue" },
+      { name: "author", content: "SACLI Printing Assistant" },
+      { property: "og:title", content: "SACLI Printing Assistant — School Print Shop Queue" },
       {
         property: "og:description",
         content:
@@ -103,7 +103,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/assets/sacli-logo.svg", type: "image/svg+xml" },
     ],
   }),
   shellComponent: RootShell,

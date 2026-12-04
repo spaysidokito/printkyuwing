@@ -54,14 +54,14 @@ export function OrderEditorDialog({
   onOpenChange,
   onSaved,
 }: OrderEditorDialogProps) {
-  const [copies, setCopies] = useState(1);
+  const [fileCopies, setFileCopies] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState("");
   const [pageDrafts, setPageDrafts] = useState<Record<string, PageDraft>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!order) return;
-    setCopies(order.copies);
+    setFileCopies(Object.fromEntries(order.files.map((file) => [file.id, file.copies])));
     setNotes(order.notes);
     const drafts: Record<string, PageDraft> = {};
     for (const file of order.files) {
@@ -77,19 +77,21 @@ export function OrderEditorDialog({
 
   const previewTotal = useMemo(() => {
     if (!order) return 0;
-    let perCopy = 0;
+    let total = 0;
     for (const file of order.files) {
+      let fileSubtotal = 0;
       for (const page of file.pages) {
         const draft = pageDrafts[page.id];
         const paperSize =
           draft?.paperSize ?? (page.paperSize === "unknown" ? "a4" : page.paperSize);
         const printType = draft?.printType ?? page.printType;
         const rate = rates.find((r) => r.print_type === printType && r.paper_size === paperSize);
-        perCopy += rate ? Number(rate.price_per_page) : page.unitPriceSnapshot;
+        fileSubtotal += rate ? Number(rate.price_per_page) : page.unitPriceSnapshot;
       }
+      total += fileSubtotal * (fileCopies[file.id] ?? file.copies);
     }
-    return Math.round((perCopy * copies + Number.EPSILON) * 100) / 100;
-  }, [order, pageDrafts, rates, copies]);
+    return Math.round((total + Number.EPSILON) * 100) / 100;
+  }, [order, pageDrafts, rates, fileCopies]);
 
   if (!order) return null;
 
@@ -104,7 +106,10 @@ export function OrderEditorDialog({
       await updateAdminOrderDetailsFn({
         data: {
           orderId: order.id,
-          copies: Math.min(999, Math.max(1, copies)),
+          fileCopies: order.files.map((file) => ({
+            fileId: file.id,
+            copies: Math.min(999, Math.max(1, fileCopies[file.id] ?? file.copies)),
+          })),
           notes,
           pageUpdates,
         },
@@ -128,21 +133,7 @@ export function OrderEditorDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-copies">Copies</Label>
-              <Input
-                id="edit-copies"
-                type="number"
-                min={1}
-                max={999}
-                value={copies}
-                onChange={(e) => {
-                  const parsed = Number.parseInt(e.target.value, 10);
-                  setCopies(Number.isNaN(parsed) ? 1 : Math.min(999, Math.max(1, parsed)));
-                }}
-              />
-            </div>
+          <div className="grid gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="edit-notes">Notes</Label>
               <Textarea
@@ -161,9 +152,31 @@ export function OrderEditorDialog({
             </p>
             {order.files.map((file) => (
               <div key={file.id} className="rounded-lg border border-border p-3">
-                <p className="mb-2 truncate text-xs font-semibold text-foreground">
-                  {file.originalName}
-                </p>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 truncate text-xs font-semibold text-foreground">
+                    {file.originalName}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor={`edit-file-copies-${file.id}`} className="text-xs">
+                      Copies
+                    </Label>
+                    <Input
+                      id={`edit-file-copies-${file.id}`}
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={fileCopies[file.id] ?? file.copies}
+                      onChange={(event) => {
+                        const parsed = Number.parseInt(event.target.value, 10);
+                        setFileCopies((previous) => ({
+                          ...previous,
+                          [file.id]: Number.isNaN(parsed) ? 1 : Math.min(999, Math.max(1, parsed)),
+                        }));
+                      }}
+                      className="h-8 w-16 text-center tabular-nums"
+                    />
+                  </div>
+                </div>
                 <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                   {file.pages.map((page) => {
                     const draft = pageDrafts[page.id] ?? {
@@ -228,9 +241,7 @@ export function OrderEditorDialog({
           </div>
 
           <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3.5 py-2.5 text-sm font-semibold">
-            <span>
-              Updated Total ({copies} {copies === 1 ? "copy" : "copies"})
-            </span>
+            <span>Updated Total</span>
             <span className="text-base tabular-nums">{formatCurrency(previewTotal)}</span>
           </div>
         </div>

@@ -110,7 +110,7 @@ export function AdminHistoryTab({
     for (const order of filtered) {
       if (order.status === "done") completed += 1;
       if (order.status !== "cancelled") {
-        const orderPages = order.files.reduce((sum, f) => sum + f.pageCount, 0) * order.copies;
+        const orderPages = order.files.reduce((sum, file) => sum + file.pageCount * file.copies, 0);
         totalPages += orderPages;
         if (order.isPaid) paidRevenue += order.totalAmount;
         else unpaidPending += order.totalAmount;
@@ -165,9 +165,11 @@ export function AdminHistoryTab({
       <Tabs defaultValue="history" className="w-full">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex items-center gap-3">
-            <TabsList>
-              <TabsTrigger value="history">Order History</TabsTrigger>
-              <TabsTrigger value="receipt">
+            <TabsList className="rounded-full bg-card p-1 shadow-sm">
+              <TabsTrigger value="history" className="rounded-full">
+                Order History
+              </TabsTrigger>
+              <TabsTrigger value="receipt" className="rounded-full">
                 <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
                 Master Receipt
               </TabsTrigger>
@@ -183,6 +185,7 @@ export function AdminHistoryTab({
             <Button
               type="button"
               variant="destructive"
+              className="rounded-full"
               onClick={() => setResetDialogOpen(true)}
               disabled={queueOpen}
             >
@@ -192,52 +195,54 @@ export function AdminHistoryTab({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="history-from" className="text-xs">
-              From
-            </Label>
-            <Input
-              id="history-from"
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="w-40"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="history-to" className="text-xs">
-              To
-            </Label>
-            <Input
-              id="history-to"
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="w-40"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="history-search" className="text-xs">
-              Search
-            </Label>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <Card className="mt-4 rounded-2xl border-border/80 bg-card shadow-sm">
+          <CardContent className="flex flex-wrap items-end gap-3 p-4">
+            <div className="space-y-1">
+              <Label htmlFor="history-from" className="text-xs">
+                From
+              </Label>
               <Input
-                id="history-search"
-                type="text"
-                placeholder="Queue #, name, ID..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-56 pl-9"
+                id="history-from"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="w-40 rounded-xl"
               />
             </div>
-          </div>
-        </div>
+            <div className="space-y-1">
+              <Label htmlFor="history-to" className="text-xs">
+                To
+              </Label>
+              <Input
+                id="history-to"
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="w-40 rounded-xl"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="history-search" className="text-xs">
+                Search
+              </Label>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="history-search"
+                  type="text"
+                  placeholder="Queue #, name, ID..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-56 rounded-xl pl-9"
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         <TabsContent value="history" className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="border-border shadow-2xs">
+            <Card className="overflow-hidden rounded-2xl border-border/80 bg-gradient-to-br from-card to-primary/[0.04] shadow-sm">
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">Orders</CardTitle>
               </CardHeader>
@@ -247,7 +252,7 @@ export function AdminHistoryTab({
               </CardContent>
             </Card>
 
-            <Card className="border-border shadow-2xs">
+            <Card className="overflow-hidden rounded-2xl border-border/80 bg-gradient-to-br from-card to-primary/[0.04] shadow-sm">
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">
                   Paid Revenue
@@ -261,7 +266,7 @@ export function AdminHistoryTab({
               </CardContent>
             </Card>
 
-            <Card className="border-border shadow-2xs">
+            <Card className="overflow-hidden rounded-2xl border-border/80 bg-gradient-to-br from-card to-primary/[0.04] shadow-sm">
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">
                   Unpaid Balance
@@ -275,7 +280,7 @@ export function AdminHistoryTab({
               </CardContent>
             </Card>
 
-            <Card className="border-border shadow-2xs">
+            <Card className="overflow-hidden rounded-2xl border-border/80 bg-gradient-to-br from-card to-primary/[0.04] shadow-sm">
               <CardHeader className="pb-1">
                 <CardTitle className="text-xs font-medium text-muted-foreground">
                   Printed Volume
@@ -288,11 +293,11 @@ export function AdminHistoryTab({
             </Card>
           </div>
 
-          <Card className="border-border shadow-2xs">
+          <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
             <CardContent className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground">
+                  <tr className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
                     <th className="px-4 py-2.5 font-medium">Queue #</th>
                     <th className="px-4 py-2.5 font-medium">Time</th>
                     <th className="px-4 py-2.5 font-medium">Student</th>

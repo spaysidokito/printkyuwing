@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Inbox,
   Pencil,
   Receipt,
   Search,
@@ -140,12 +141,16 @@ export function AdminQueueTab({
     }
   };
 
-  const handleDownloadFile = async (fileId: string) => {
+  const handleDownloadFile = async (fileId: string, orderId: string) => {
     try {
+      setBusyId(orderId);
       const { url } = await getAdminFileDownloadUrlFn({ data: { fileId } });
+      onRefresh();
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not open file download.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -168,6 +173,7 @@ export function AdminQueueTab({
               key={key}
               type="button"
               size="sm"
+              className="rounded-full px-3"
               variant={filter === key ? "default" : "outline"}
               onClick={() => setFilter(key)}
             >
@@ -182,15 +188,21 @@ export function AdminQueueTab({
             placeholder="Search #queue, name, ID…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
+            className="h-9 rounded-full bg-card pl-9"
           />
         </div>
       </div>
 
       {filteredOrders.length === 0 ? (
-        <Card className="border-border shadow-2xs">
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No print orders match this filter.
+        <Card className="rounded-2xl border-border/80 bg-card shadow-sm">
+          <CardContent className="flex min-h-44 flex-col items-center justify-center px-6 py-10 text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-primary">
+              <Inbox className="h-5 w-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-foreground">Nothing in this view yet</h2>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+              No print orders match this filter. New student submissions will appear here.
+            </p>
           </CardContent>
         </Card>
       ) : (
@@ -198,7 +210,10 @@ export function AdminQueueTab({
           {filteredOrders.map((order) => {
             const activeIdx = activeOrderIds.indexOf(order.id);
             const isActive = activeIdx !== -1;
-            const totalPages = order.files.reduce((sum, f) => sum + f.pageCount, 0);
+            const totalPages = order.files.reduce(
+              (sum, file) => sum + file.pageCount * file.copies,
+              0,
+            );
             const hasReview = order.files.some((f) => f.needsReview);
             const isBusy = busyId === order.id;
 
@@ -238,8 +253,7 @@ export function AdminQueueTab({
                         {formatStudentIdentity(order)}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(order.submittedAt).toLocaleString()} · {totalPages} pages ×{" "}
-                        {order.copies} {order.copies === 1 ? "copy" : "copies"}
+                        {new Date(order.submittedAt).toLocaleString()} · {totalPages} printed pages
                         {order.contact ? ` · Contact: ${order.contact}` : ""}
                       </p>
                       {order.notes && (
@@ -353,7 +367,9 @@ export function AdminQueueTab({
                         <div className="min-w-0">
                           <span className="font-medium text-foreground">{file.originalName}</span>
                           <span className="ml-2 text-muted-foreground">
-                            {file.pageCount} pg · {formatFileSize(file.fileSizeBytes)}
+                            {file.pageCount} pg · {file.copies}{" "}
+                            {file.copies === 1 ? "copy" : "copies"} ·{" "}
+                            {formatFileSize(file.fileSizeBytes)}
                           </span>
                         </div>
                         {file.deletedAt ? (
@@ -364,7 +380,8 @@ export function AdminQueueTab({
                             variant="ghost"
                             size="sm"
                             className="h-7 gap-1 text-xs"
-                            onClick={() => void handleDownloadFile(file.id)}
+                            disabled={isBusy}
+                            onClick={() => void handleDownloadFile(file.id, order.id)}
                           >
                             <Download className="h-3.5 w-3.5" />
                             Download

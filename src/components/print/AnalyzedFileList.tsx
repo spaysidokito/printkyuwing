@@ -6,11 +6,15 @@ import {
   ChevronUp,
   FileText,
   Loader2,
+  Minus,
+  Plus,
   RotateCw,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
   formatCurrency,
@@ -31,6 +35,7 @@ export interface QueuedClientFile {
   progressTotal: number;
   processingMessage?: string | undefined;
   pages: AnalyzedPage[];
+  copies: number;
   needsReview: boolean;
   errorMessage?: string;
 }
@@ -39,6 +44,7 @@ interface AnalyzedFileListProps {
   items: QueuedClientFile[];
   rates: PrintRate[];
   disabled?: boolean;
+  onCopiesChange: (localId: string, copies: number) => void;
   onRemove: (localId: string) => void;
   onRetry: (localId: string) => void;
 }
@@ -53,6 +59,7 @@ export function AnalyzedFileList({
   items,
   rates,
   disabled = false,
+  onCopiesChange,
   onRemove,
   onRetry,
 }: AnalyzedFileListProps) {
@@ -66,13 +73,15 @@ export function AnalyzedFileList({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold tracking-tight text-foreground">
-          Attached Files ({items.length})
-        </h2>
-        <span className="text-xs text-muted-foreground">
-          PDFs analyzed in browser · Word files converted to PDF
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">
+            Attached Files ({items.length})
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            PDFs analyzed in browser · Word files converted to PDF
+          </p>
+        </div>
       </div>
 
       <div className="space-y-2.5">
@@ -83,6 +92,8 @@ export function AnalyzedFileList({
               ? Math.round((item.progressCompleted / item.progressTotal) * 100)
               : 15;
           const fileTotal = item.pages.reduce((sum, p) => sum + pageUnitPrice(p, rates), 0);
+          const safeCopies =
+            Number.isInteger(item.copies) && item.copies >= 1 ? Math.min(item.copies, 999) : 1;
 
           return (
             <div
@@ -181,27 +192,82 @@ export function AnalyzedFileList({
                 </div>
               )}
 
-              {item.status === "ready" && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  {item.needsReview ? (
-                    <Badge
-                      variant="outline"
-                      className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-                    >
-                      <AlertCircle className="mr-1 h-3 w-3" />
-                      Size uncertain · priced as A4 for review
-                    </Badge>
-                  ) : (
-                    <Badge
-                      variant="outline"
-                      className="border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                    >
-                      <CheckCircle2 className="mr-1 h-3 w-3" />
-                      Ready
-                    </Badge>
-                  )}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {item.status === "ready" &&
+                    (item.needsReview ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                      >
+                        <AlertCircle className="mr-1 h-3 w-3" />
+                        Size uncertain · priced as A4 for review
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                      >
+                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                        Ready
+                      </Badge>
+                    ))}
                 </div>
-              )}
+                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                  {item.status === "ready" && (
+                    <span className="text-xs font-medium tabular-nums text-foreground">
+                      File total: {formatCurrency(fileTotal * safeCopies)}
+                    </span>
+                  )}
+                  <div className="flex items-center gap-1">
+                    <Label
+                      htmlFor={`file-copies-${item.localId}`}
+                      className="mr-1 text-xs font-medium text-muted-foreground"
+                    >
+                      Copies
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      disabled={disabled || safeCopies <= 1}
+                      aria-label={`Decrease copies for ${item.file.name}`}
+                      onClick={() => onCopiesChange(item.localId, Math.max(1, safeCopies - 1))}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </Button>
+                    <Input
+                      id={`file-copies-${item.localId}`}
+                      type="number"
+                      min={1}
+                      max={999}
+                      disabled={disabled}
+                      value={safeCopies}
+                      aria-label={`Copies for ${item.file.name}`}
+                      onChange={(event) => {
+                        const parsed = Number.parseInt(event.target.value, 10);
+                        onCopiesChange(
+                          item.localId,
+                          Number.isNaN(parsed) ? 1 : Math.min(999, Math.max(1, parsed)),
+                        );
+                      }}
+                      className="h-8 w-16 text-center tabular-nums"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      disabled={disabled || safeCopies >= 999}
+                      aria-label={`Increase copies for ${item.file.name}`}
+                      onClick={() => onCopiesChange(item.localId, Math.min(999, safeCopies + 1))}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
 
               {item.status === "ready" && isExpanded && (
                 <div className="mt-3 max-h-56 overflow-y-auto rounded-lg border border-border/80 bg-muted/30 p-2">
